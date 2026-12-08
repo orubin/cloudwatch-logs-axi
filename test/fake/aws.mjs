@@ -1,0 +1,33 @@
+#!/usr/bin/env node
+// A stand-in for the aws CLI. It answers the three read-only calls the tool makes from
+// test/fake/events.json, and records each call so tests can check the arguments.
+import { appendFileSync, readFileSync } from "node:fs";
+const args = process.argv.slice(2);
+if (process.env.FAKE_AWS_CALLS) appendFileSync(process.env.FAKE_AWS_CALLS, `${JSON.stringify(args)}\n`);
+const mode = process.env.FAKE_AWS_MODE ?? "ok";
+if (mode === "expired") {
+  process.stderr.write("Error when retrieving token from sso: Token has expired and refresh failed\n");
+  process.exit(255);
+}
+const arg = (name) => args[args.indexOf(name) + 1];
+if (args[0] === "sts") {
+  process.stdout.write(JSON.stringify({ Account: "123456789012", Arn: "arn:aws:sts::123456789012:assumed-role/Reader/someone" }));
+} else if (args[1] === "describe-log-groups") {
+  const all = ["/aws/containers/orders", "/aws/containers/payments", "/aws/lambda/mailer"].filter((g) => g.startsWith(arg("--log-group-name-prefix") ?? ""));
+  process.stdout.write(JSON.stringify({ logGroups: all.map((g, i) => ({ logGroupName: g, storedBytes: 5e6 * (i + 1), retentionInDays: 14 })) }));
+} else if (args[1] === "filter-log-events") {
+  if (arg("--log-group-name") === "/missing") {
+    process.stderr.write("An error occurred (ResourceNotFoundException) when calling the FilterLogEvents operation: The specified log group does not exist.\n");
+    process.exit(254);
+  }
+  const events = JSON.parse(readFileSync(new URL("./events.json", import.meta.url), "utf8"));
+  const start = Number(arg("--start-time"));
+  const end = Number(arg("--end-time"));
+  const pattern = arg("--filter-pattern");
+  const terms = pattern ? [...pattern.matchAll(/\?(\S+)|"([^"]+)"/g)].map((m) => m[1] ?? m[2]) : [];
+  const hits = events.filter((e) => e.timestamp >= start && e.timestamp <= end && (!terms.length || terms.some((t) => e.message.includes(t))));
+  process.stdout.write(JSON.stringify({ events: hits.slice(0, Number(arg("--max-items") ?? 1e9)) }));
+} else {
+  process.stderr.write(`fake aws: unexpected call ${args.join(" ")}\n`);
+  process.exit(2);
+}

@@ -1,0 +1,10 @@
+{
+  "name": "cloudwatch-logs-axi",
+  "version": "0.1.0",
+  "description": "AWS CloudWatch Logs for agents: errors grouped by cause, one request's story, per-route status and latency, with Kubernetes envelopes unwrapped and PII redacted. Read-only.",
+  "author": { "name": "Or Rubin", "url": "https://github.com/orubin" },
+  "homepage": "https://github.com/orubin/cloudwatch-logs-axi",
+  "repository": "https://github.com/orubin/cloudwatch-logs-axi",
+  "license": "MIT",
+  "keywords": ["aws", "cloudwatch", "logs", "kubernetes", "axi", "toon"]
+}

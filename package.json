@@ -1,0 +1,60 @@
+{
+  "name": "cloudwatch-logs-axi",
+  "version": "0.1.0",
+  "description": "AXI CLI for AWS CloudWatch Logs: search, one request's story, grouped errors and per-route stats, with Kubernetes envelopes unwrapped and PII redacted, in token-efficient TOON",
+  "type": "module",
+  "license": "MIT",
+  "author": "Or Rubin",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/orubin/cloudwatch-logs-axi.git"
+  },
+  "keywords": [
+    "aws",
+    "cloudwatch",
+    "logs",
+    "kubernetes",
+    "eks",
+    "axi",
+    "toon",
+    "agent",
+    "cli",
+    "claude-code"
+  ],
+  "bin": {
+    "cloudwatch-logs-axi": "./dist/bin/cloudwatch-logs-axi.js"
+  },
+  "files": [
+    "dist",
+    "plugin",
+    "skills/cloudwatch-logs-axi",
+    ".claude-plugin",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p . && chmod +x dist/bin/cloudwatch-logs-axi.js",
+    "build:skill": "tsx scripts/build-skill.ts",
+    "test": "npm run build && vitest run",
+    "test:watch": "vitest",
+    "dev": "tsx src/bin/cloudwatch-logs-axi.ts",
+    "prepublishOnly": "npm run check",
+    "build:plugin": "node scripts/build-plugin.mjs",
+    "check": "npm run build && npm run skill:check && node scripts/build-plugin.mjs --check && vitest run",
+    "skill:check": "tsx scripts/build-skill.ts --check"
+  },
+  "dependencies": {
+    "axi-sdk-js": "^0.1.14"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  },
+  "private": true
+}

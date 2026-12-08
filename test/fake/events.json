@@ -1,0 +1,282 @@
+[
+ {
+  "timestamp": 1796749018178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 80000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749019178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 81000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749020178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 82000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749021178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 83000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749022178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 84000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749023178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 85000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749024178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 86000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749025178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 87000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749026178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 88000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749027178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 89000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749028178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 90000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749029178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 91000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749030178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 92000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749031178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 93000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749032178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 94000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749033178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 95000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749034178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 96000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749035178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 97000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749036178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 98000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749037178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 99000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749038178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 100000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749039178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 101000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749040178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 102000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749041178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 103000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749042178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 104000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749043178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 105000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749044178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 106000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749045178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 107000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749046178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 108000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749047178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 109000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749048178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 110000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749049178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 111000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749050178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 112000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749051178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 113000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749052178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 114000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749053178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 115000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749054178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 116000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749055178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 117000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749056178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 118000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749057178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 200, \\\"latency\\\": 119000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749058178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders/1000\\\", \\\"status\\\": 200, \\\"latency\\\": 5000000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749059178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders/1001\\\", \\\"status\\\": 200, \\\"latency\\\": 5100000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749060178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders/1002\\\", \\\"status\\\": 200, \\\"latency\\\": 5200000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749061178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders/1003\\\", \\\"status\\\": 200, \\\"latency\\\": 5300000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749062178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders/1004\\\", \\\"status\\\": 200, \\\"latency\\\": 5400000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749063178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders/1005\\\", \\\"status\\\": 200, \\\"latency\\\": 5500000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749064178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders/1006\\\", \\\"status\\\": 200, \\\"latency\\\": 5600000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749065178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders/1007\\\", \\\"status\\\": 200, \\\"latency\\\": 5700000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749066178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders/1008\\\", \\\"status\\\": 200, \\\"latency\\\": 5800000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749067178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"GET\\\", \\\"path\\\": \\\"/api/v1/orders/1009\\\", \\\"status\\\": 200, \\\"latency\\\": 5900000}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749068178,
+  "logStreamName": "orders-7d9f-fghij_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"ERROR\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"POST\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 502, \\\"latency\\\": 1200000000, \\\"error\\\": \\\"payment gateway timeout after 30s\\\", \\\"request_id\\\": \\\"req-42\\\"}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-fghij\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749069178,
+  "logStreamName": "orders-7d9f-fghij_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"ERROR\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"POST\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 502, \\\"latency\\\": 1200000000, \\\"error\\\": \\\"payment gateway timeout after 31s\\\", \\\"request_id\\\": \\\"req-51\\\"}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-fghij\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749070178,
+  "logStreamName": "orders-7d9f-fghij_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"ERROR\\\", \\\"msg\\\": \\\"request handled\\\", \\\"method\\\": \\\"POST\\\", \\\"path\\\": \\\"/api/v1/orders\\\", \\\"status\\\": 502, \\\"latency\\\": 1200000000, \\\"error\\\": \\\"payment gateway timeout after 32s\\\", \\\"request_id\\\": \\\"req-52\\\"}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-fghij\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749071178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"WARN\\\", \\\"msg\\\": \\\"slow query\\\", \\\"took_ms\\\": 812, \\\"request_id\\\": \\\"req-42\\\"}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749072178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "{\"time\": \"t\", \"stream\": \"stderr\", \"_p\": \"F\", \"log\": \"{\\\"level\\\": \\\"INFO\\\", \\\"msg\\\": \\\"customer updated\\\", \\\"email\\\": \\\"dana@example.com\\\", \\\"note\\\": \\\"call 052-123-4567, id 123456782\\\", \\\"authorization\\\": \\\"Bearer abcdefghijklmnop\\\", \\\"request_id\\\": \\\"req-42\\\"}\", \"kubernetes\": {\"pod_name\": \"orders-7d9f-abcde\", \"namespace_name\": \"shop\"}}"
+ },
+ {
+  "timestamp": 1796749073178,
+  "logStreamName": "orders-7d9f-abcde_shop_orders-0123",
+  "message": "plain text line: panic: runtime error: index out of range"
+ }
+]

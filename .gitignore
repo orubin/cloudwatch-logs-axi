@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+# Benchmark inputs and raw transcripts stay local: they hold real test data.
+bench/data/
+bench/runs/

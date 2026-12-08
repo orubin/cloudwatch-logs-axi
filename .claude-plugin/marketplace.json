@@ -1,0 +1,12 @@
+{
+  "name": "cloudwatch-logs-axi",
+  "owner": { "name": "Or Rubin", "url": "https://github.com/orubin" },
+  "description": "AWS CloudWatch Logs for coding agents, built on the AXI principles.",
+  "plugins": [
+    {
+      "name": "cloudwatch-logs-axi",
+      "source": "./",
+      "description": "AWS CloudWatch Logs for agents: errors by cause, one request's story, per-route stats, PII redacted."
+    }
+  ]
+}

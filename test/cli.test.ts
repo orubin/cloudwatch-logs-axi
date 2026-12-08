@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Runs the built binary against a fake aws CLI (test/fake/aws.mjs) that serves synthetic events.
+const BIN = fileURLToPath(new URL("../dist/bin/cloudwatch-logs-axi.js", import.meta.url));
+const FAKE = fileURLToPath(new URL("./fake/aws.mjs", import.meta.url));
+const tmp = () => mkdtempSync(join(tmpdir(), "cwl-axi-"));
+
+function run(args: string[], env: Record<string, string> = {}) {
+  const calls = join(tmp(), "calls.jsonl");
+  const r = spawnSync(process.execPath, [BIN, ...args], {
+    cwd: tmp(),
+    encoding: "utf8",
+    env: { ...process.env, CWL_AXI_AWS: FAKE, FAKE_AWS_CALLS: calls, AWS_PROFILE: "", AWS_REGION: "", ...env },
+  });
+  let made: string[][] = [];
+  try {
+    made = readFileSync(calls, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  } catch {
+    // no aws call made
+  }
+  return { out: r.stdout, err: r.stderr, code: r.status, calls: made };
+}
+
+const G = "/aws/containers/orders";
+
+describe("home", () => {
+  it("shows the account and what to run next", () => {
+    const r = run([]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('account: "123456789012"');
+    expect(r.out).toMatch(/help\[3\]/);
+    expect(r.err).toBe("");
+  });
+
+  it("says plainly when the login expired", () => {
+    const r = run([], { FAKE_AWS_MODE: "expired", AWS_PROFILE: "dev" });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("not signed in (AWS credentials are missing or expired)");
+    expect(r.out).toContain("aws sso login --profile dev");
+  });
+});
+
+describe("read-only", () => {
+  it("only ever calls sts get-caller-identity, logs describe-log-groups and logs filter-log-events", () => {
+    const calls = [
+      ...run([]).calls,
+      ...run(["groups"]).calls,
+      ...run(["errors", G, "--since", "2h"]).calls,
+      ...run(["search", G, "--since", "2h"]).calls,
+      ...run(["request", G, "req-42"]).calls,
+      ...run(["routes", G, "--since", "2h"]).calls,
+    ];
+    const ops = new Set(calls.map((c) => `${c[0]} ${c[1]}`));
+    expect([...ops].sort()).toEqual(["logs describe-log-groups", "logs filter-log-events", "sts get-caller-identity"]);
+  });
+
+  it("passes --profile and --region through", () => {
+    const r = run(["groups", "--profile", "dev", "--region", "eu-west-1"]);
+    expect(r.calls[0]).toEqual(expect.arrayContaining(["--profile", "dev", "--region", "eu-west-1"]));
+  });
+});
+
+describe("groups", () => {
+  it("lists log groups with size and retention", () => {
+    const r = run(["groups", "--prefix", "/aws/containers"]);
+    expect(r.out).toContain("groups[2]{name,stored,retention}:");
+    expect(r.out).toContain("/aws/containers/payments,10 MB,14d");
+  });
+
+  it("says 0 when the prefix matches nothing", () => {
+    expect(run(["groups", "--prefix", "/nope"]).out).toMatch(/^groups: 0 log groups starting with "\/nope"/);
+  });
+});
+
+describe("errors", () => {
+  it("groups ERROR lines by cause and redacts the example", () => {
+    const r = run(["errors", G, "--since", "2h"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("4 ERROR lines in 2 groups");
+    expect(r.out).toContain("request handled | payment gateway timeout after Ns");
+  });
+
+  it("includes WARN with --warn", () => {
+    expect(run(["errors", G, "--since", "2h", "--warn"]).out).toContain("slow query");
+  });
+
+  it("explains a missing log group", () => {
+    const r = run(["errors", "/missing"]);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("code: NOT_FOUND");
+    expect(r.out).toContain("groups --prefix");
+  });
+});
+
+describe("request", () => {
+  it("tells one request's story in time order, with PII redacted", () => {
+    const r = run(["request", G, "req-42"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/summary: "3 lines from .* 1 error, 1 warning, sources: orders-7d9f-fghij, orders-7d9f-abcde"/);
+    expect(r.out).toContain("email=<personal>");
+    expect(r.out).toContain("<phone>");
+    expect(r.out).toContain("<id-number>");
+    expect(r.out).toContain("authorization=<secret>");
+    expect(r.out).not.toContain("dana@example.com");
+    expect(r.out).not.toContain("052-123-4567");
+  });
+
+  it("shows raw values only with --raw", () => {
+    expect(run(["request", G, "req-42", "--raw"]).out).toContain("dana@example.com");
+  });
+
+  it("says 0 for an id nobody logged", () => {
+    expect(run(["request", G, "req-none"]).out).toMatch(/^request: 0 log lines mention "req-none"/);
+  });
+});
+
+describe("routes", () => {
+  it("aggregates per method and route with ids folded and ns latencies", () => {
+    const r = run(["routes", G, "--since", "2h"]);
+    expect(r.out).toContain("53 requests on 3 routes, 3 5xx, 0 4xx");
+    expect(r.out).toMatch(/POST \/api\/v1\/orders,3,3,0,1200,1200/);
+    expect(r.out).toMatch(/"GET \/api\/v1\/orders\/:id",10,0,0,5\.5,5\.9/);
+    expect(r.out).toContain("GET /api/v1/orders,40,0,0,0.1,0.12");
+  });
+});
+
+describe("search", () => {
+  it("filters by level and grep after parsing", () => {
+    const r = run(["search", G, "--since", "2h", "--level", "ERROR", "--grep", "gateway"]);
+    expect(r.out).toContain("3 of 3 matching lines");
+  });
+
+  it("says 0 with the filters it used", () => {
+    expect(run(["search", G, "--since", "2h", "--grep", "nothing-like-this"]).out).toMatch(/^search: 0 matching log lines .*grep "nothing-like-this"/);
+  });
+});
+
+describe("AXI contract", () => {
+  it("prints the bare version", () => {
+    for (const f of ["--version", "-v", "-V"]) expect(run([f]).out.trim()).toBe("0.1.0");
+  });
+
+  it("fails loud on an unknown flag (exit 2), listing valid ones", () => {
+    const r = run(["errors", G, "--sinse", "1h"]);
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("unknown flag --sinse for `errors`");
+    expect(r.out).toContain("--since, --until, --warn");
+    expect(r.calls).toHaveLength(0);
+  });
+
+  it("rejects a bad time before calling AWS", () => {
+    const r = run(["errors", G, "--since", "last tuesday"]);
+    expect(r.code).toBe(2);
+    expect(r.calls).toHaveLength(0);
+  });
+
+  it("requires a log group", () => {
+    expect(run(["errors"]).code).toBe(2);
+  });
+
+  it("has per-command help with examples", () => {
+    const r = run(["routes", "--help"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("examples:");
+  });
+
+  it("treats Object members as unknown commands", () => {
+    expect(run(["constructor"]).code).toBe(2);
+  });
+});
