@@ -25,6 +25,12 @@ Use the first form that works:
 
 It uses the AWS CLI's own login: pass \`--profile\` and \`--region\` (or set AWS_PROFILE / AWS_REGION). If it reports expired credentials, a person has to run \`aws sso login --profile <name>\`.
 
+For a fixed window, pass both ends as ISO times (\`--start\`/\`--end\` and \`--start-time\`/\`--end-time\` work too):
+
+\`\`\`
+npx -y ${BIN} errors <log-group> --since 2026-01-05T06:00:00Z --until 2026-01-05T16:00:00Z --profile <p> --region <r>
+\`\`\`
+
 ## Commands
 
 \`\`\`

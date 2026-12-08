@@ -21,30 +21,32 @@ export const BIN = "cloudwatch-logs-axi";
 type Out = Record<string, unknown>;
 
 const AWS_FLAGS = { profile: "string", region: "string" } as const;
+// Agents reach for the AWS CLI's names first, so --start / --end / --start-time / --end-time work too.
+const TIME_FLAGS = { since: "string", until: "string", start: "string", end: "string", "start-time": "string", "end-time": "string" } as const;
 
 export const SPECS = {
   groups: { name: "groups", flags: { prefix: "string", limit: "number", ...AWS_FLAGS }, maxPositionals: 0, usage: `${BIN} groups [--prefix <text>] [--limit <n>]` },
   search: {
     name: "search",
-    flags: { since: "string", until: "string", pattern: "string", grep: "string", level: "string", limit: "number", scan: "number", full: "boolean", raw: "boolean", ...AWS_FLAGS },
+    flags: { ...TIME_FLAGS, pattern: "string", grep: "string", level: "string", limit: "number", scan: "number", full: "boolean", raw: "boolean", ...AWS_FLAGS },
     maxPositionals: 1,
     usage: `${BIN} search <log-group> [--since 1h] [--until <time>] [--pattern '<filter pattern>'] [--grep <text>] [--level ERROR] [--limit <n>] [--full] [--raw]`,
   },
   request: {
     name: "request",
-    flags: { since: "string", until: "string", limit: "number", full: "boolean", raw: "boolean", ...AWS_FLAGS },
+    flags: { ...TIME_FLAGS, limit: "number", full: "boolean", raw: "boolean", ...AWS_FLAGS },
     maxPositionals: 2,
     usage: `${BIN} request <log-group> <id> [--since 24h] [--until <time>] [--limit <n>] [--full] [--raw]`,
   },
   errors: {
     name: "errors",
-    flags: { since: "string", until: "string", warn: "boolean", limit: "number", scan: "number", raw: "boolean", ...AWS_FLAGS },
+    flags: { ...TIME_FLAGS, warn: "boolean", limit: "number", scan: "number", raw: "boolean", ...AWS_FLAGS },
     maxPositionals: 1,
     usage: `${BIN} errors <log-group> [--since 1h] [--until <time>] [--warn] [--limit <n>] [--scan <n>] [--raw]`,
   },
   routes: {
     name: "routes",
-    flags: { since: "string", until: "string", pattern: "string", prefix: "string", sort: "string", limit: "number", scan: "number", "latency-unit": "string", ...AWS_FLAGS },
+    flags: { ...TIME_FLAGS, pattern: "string", prefix: "string", sort: "string", limit: "number", scan: "number", "latency-unit": "string", ...AWS_FLAGS },
     maxPositionals: 1,
     usage: `${BIN} routes <log-group> [--since 1h] [--until <time>] [--pattern '<filter pattern>'] [--prefix /api] [--sort count|errors|p95] [--latency-unit ns|us|ms|s] [--limit <n>] [--scan <n>]`,
   },
@@ -144,6 +146,20 @@ interface Window {
   start: number;
   end: number;
   label: string;
+}
+
+/** --since/--until or one of their aliases; two different values for the same end is a usage error. */
+function timeFlag(p: { flags: Record<string, unknown> }, names: string[]): string | undefined {
+  const given = names.map((n) => [n, p.flags[n]] as const).filter(([, v]) => typeof v === "string") as [string, string][];
+  const values = [...new Set(given.map(([, v]) => v))];
+  if (values.length > 1) {
+    throw new AxiError(`${given.map(([n]) => `--${n}`).join(" and ")} disagree: pass one`, "VALIDATION_ERROR", ["Use --since and --until"]);
+  }
+  return values[0];
+}
+
+function windowFrom(p: { flags: Record<string, unknown> }, fallback: string): Window {
+  return windowOf(timeFlag(p, ["since", "start", "start-time"]), timeFlag(p, ["until", "end", "end-time"]), fallback);
 }
 
 function windowOf(since: string | undefined, until: string | undefined, fallback: string): Window {
@@ -261,7 +277,7 @@ export async function search(args: string[]): Promise<Out | string> {
   const p = parseArgs(args, SPECS.search);
   const group = requireGroup(p, SPECS.search);
   const o = awsOpts(p);
-  const w = windowOf(str(p, "since"), str(p, "until"), "1h");
+  const w = windowFrom(p, "1h");
   const limit = num(p, "limit", 50);
   const level = str(p, "level")?.toUpperCase();
   const grep = str(p, "grep")?.toLowerCase();
@@ -303,7 +319,7 @@ export async function request(args: string[]): Promise<Out | string> {
   const id = p.positionals[1];
   if (!id) throw new AxiError("an id is required: a request id, trace id or record id", "VALIDATION_ERROR", [`Usage: ${SPECS.request.usage}`]);
   const o = awsOpts(p);
-  const w = windowOf(str(p, "since"), str(p, "until"), "24h");
+  const w = windowFrom(p, "24h");
   const limit = num(p, "limit", 100);
   const { events, capped } = await filterEvents(group, w, `"${id.replace(/"/g, "")}"`, limit, o);
   if (!events.length) return `request: 0 log lines mention "${id}" in ${group}, ${w.label}`;
@@ -325,7 +341,7 @@ export async function errors(args: string[]): Promise<Out | string> {
   const p = parseArgs(args, SPECS.errors);
   const group = requireGroup(p, SPECS.errors);
   const o = awsOpts(p);
-  const w = windowOf(str(p, "since"), str(p, "until"), "1h");
+  const w = windowFrom(p, "1h");
   const scan = num(p, "scan", 200_000);
   const levels = bool(p, "warn") ? ["ERROR", "WARN"] : ["ERROR"];
   // A broad server-side filter keeps the scan small; levels are then checked on the parsed line.
@@ -366,7 +382,7 @@ export async function routes(args: string[]): Promise<Out | string> {
   const p = parseArgs(args, SPECS.routes);
   const group = requireGroup(p, SPECS.routes);
   const o = awsOpts(p);
-  const w = windowOf(str(p, "since"), str(p, "until"), "1h");
+  const w = windowFrom(p, "1h");
   const scan = num(p, "scan", 500_000);
   const sort = str(p, "sort") ?? "errors";
   if (!["count", "errors", "p95"].includes(sort)) throw new AxiError(`unknown --sort "${sort}"`, "VALIDATION_ERROR", ["Use count, errors or p95"]);

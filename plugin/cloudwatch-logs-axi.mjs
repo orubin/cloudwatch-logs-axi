@@ -1622,6 +1622,17 @@ function translateAwsError(stderr, o) {
   }
   return new AxiError(`aws: ${first.slice(0, 300)}`, "AWS_ERROR", ["Check the log group name, the time window and `--profile` / `--region`"]);
 }
+function timeFlag(p, names) {
+  const given = names.map((n) => [n, p.flags[n]]).filter(([, v]) => typeof v === "string");
+  const values = [...new Set(given.map(([, v]) => v))];
+  if (values.length > 1) {
+    throw new AxiError(`${given.map(([n]) => `--${n}`).join(" and ")} disagree: pass one`, "VALIDATION_ERROR", ["Use --since and --until"]);
+  }
+  return values[0];
+}
+function windowFrom(p, fallback) {
+  return windowOf(timeFlag(p, ["since", "start", "start-time"]), timeFlag(p, ["until", "end", "end-time"]), fallback);
+}
 function windowOf(since, until, fallback) {
   const now = Date.now();
   const start = parseTime(since ?? fallback, now);
@@ -1712,7 +1723,7 @@ async function search(args) {
   const p = parseArgs(args, SPECS.search);
   const group = requireGroup(p, SPECS.search);
   const o = awsOpts(p);
-  const w = windowOf(str(p, "since"), str(p, "until"), "1h");
+  const w = windowFrom(p, "1h");
   const limit = num(p, "limit", 50);
   const level = str(p, "level")?.toUpperCase();
   const grep = str(p, "grep")?.toLowerCase();
@@ -1751,7 +1762,7 @@ async function request(args) {
   const id = p.positionals[1];
   if (!id) throw new AxiError("an id is required: a request id, trace id or record id", "VALIDATION_ERROR", [`Usage: ${SPECS.request.usage}`]);
   const o = awsOpts(p);
-  const w = windowOf(str(p, "since"), str(p, "until"), "24h");
+  const w = windowFrom(p, "24h");
   const limit = num(p, "limit", 100);
   const { events, capped } = await filterEvents(group, w, `"${id.replace(/"/g, "")}"`, limit, o);
   if (!events.length) return `request: 0 log lines mention "${id}" in ${group}, ${w.label}`;
@@ -1772,7 +1783,7 @@ async function errors(args) {
   const p = parseArgs(args, SPECS.errors);
   const group = requireGroup(p, SPECS.errors);
   const o = awsOpts(p);
-  const w = windowOf(str(p, "since"), str(p, "until"), "1h");
+  const w = windowFrom(p, "1h");
   const scan = num(p, "scan", 2e5);
   const levels = bool(p, "warn") ? ["ERROR", "WARN"] : ["ERROR"];
   const pattern = bool(p, "warn") ? "?ERROR ?error ?Error ?err ?WARN ?warn ?Warn ?panic ?FATAL ?fatal ?Exception ?CRITICAL ?critical" : "?ERROR ?error ?Error ?err ?panic ?FATAL ?fatal ?Exception ?CRITICAL ?critical";
@@ -1809,7 +1820,7 @@ async function routes(args) {
   const p = parseArgs(args, SPECS.routes);
   const group = requireGroup(p, SPECS.routes);
   const o = awsOpts(p);
-  const w = windowOf(str(p, "since"), str(p, "until"), "1h");
+  const w = windowFrom(p, "1h");
   const scan = num(p, "scan", 5e5);
   const sort = str(p, "sort") ?? "errors";
   if (!["count", "errors", "p95"].includes(sort)) throw new AxiError(`unknown --sort "${sort}"`, "VALIDATION_ERROR", ["Use count, errors or p95"]);
@@ -1845,7 +1856,7 @@ async function routes(args) {
   out.help = help;
   return out;
 }
-var BIN, AWS_FLAGS, SPECS, cached, PAGE;
+var BIN, AWS_FLAGS, TIME_FLAGS, SPECS, cached, PAGE;
 var init_commands = __esm({
   "src/commands.ts"() {
     "use strict";
@@ -1855,29 +1866,30 @@ var init_commands = __esm({
     init_util();
     BIN = "cloudwatch-logs-axi";
     AWS_FLAGS = { profile: "string", region: "string" };
+    TIME_FLAGS = { since: "string", until: "string", start: "string", end: "string", "start-time": "string", "end-time": "string" };
     SPECS = {
       groups: { name: "groups", flags: { prefix: "string", limit: "number", ...AWS_FLAGS }, maxPositionals: 0, usage: `${BIN} groups [--prefix <text>] [--limit <n>]` },
       search: {
         name: "search",
-        flags: { since: "string", until: "string", pattern: "string", grep: "string", level: "string", limit: "number", scan: "number", full: "boolean", raw: "boolean", ...AWS_FLAGS },
+        flags: { ...TIME_FLAGS, pattern: "string", grep: "string", level: "string", limit: "number", scan: "number", full: "boolean", raw: "boolean", ...AWS_FLAGS },
         maxPositionals: 1,
         usage: `${BIN} search <log-group> [--since 1h] [--until <time>] [--pattern '<filter pattern>'] [--grep <text>] [--level ERROR] [--limit <n>] [--full] [--raw]`
       },
       request: {
         name: "request",
-        flags: { since: "string", until: "string", limit: "number", full: "boolean", raw: "boolean", ...AWS_FLAGS },
+        flags: { ...TIME_FLAGS, limit: "number", full: "boolean", raw: "boolean", ...AWS_FLAGS },
         maxPositionals: 2,
         usage: `${BIN} request <log-group> <id> [--since 24h] [--until <time>] [--limit <n>] [--full] [--raw]`
       },
       errors: {
         name: "errors",
-        flags: { since: "string", until: "string", warn: "boolean", limit: "number", scan: "number", raw: "boolean", ...AWS_FLAGS },
+        flags: { ...TIME_FLAGS, warn: "boolean", limit: "number", scan: "number", raw: "boolean", ...AWS_FLAGS },
         maxPositionals: 1,
         usage: `${BIN} errors <log-group> [--since 1h] [--until <time>] [--warn] [--limit <n>] [--scan <n>] [--raw]`
       },
       routes: {
         name: "routes",
-        flags: { since: "string", until: "string", pattern: "string", prefix: "string", sort: "string", limit: "number", scan: "number", "latency-unit": "string", ...AWS_FLAGS },
+        flags: { ...TIME_FLAGS, pattern: "string", prefix: "string", sort: "string", limit: "number", scan: "number", "latency-unit": "string", ...AWS_FLAGS },
         maxPositionals: 1,
         usage: `${BIN} routes <log-group> [--since 1h] [--until <time>] [--pattern '<filter pattern>'] [--prefix /api] [--sort count|errors|p95] [--latency-unit ns|us|ms|s] [--limit <n>] [--scan <n>]`
       }
@@ -1950,7 +1962,7 @@ examples:
       errors: `usage: ${BIN} errors <log-group> [flags]
 ERROR lines (WARN too with --warn) grouped by cause: message plus the error field, numbers and ids normalized.
 flags[8]:
-  --since <time>     15m, 2h, 3d, an ISO date or time (2026-01-05, 2026-01-05T10:00:00Z) or epoch ms (default 1h)
+  --since <time>     15m, 2h, 3d, an ISO date or time (2026-01-05, 2026-01-05T10:00:00Z) or epoch ms (default 1h); also --start, --start-time
   --until <time>     end of the window (default now)
   --warn             include WARN lines
   --limit <n>        groups to show (default 15)

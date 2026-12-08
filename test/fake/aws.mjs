@@ -20,7 +20,10 @@ if (args[0] === "sts") {
     process.stderr.write("An error occurred (ResourceNotFoundException) when calling the FilterLogEvents operation: The specified log group does not exist.\n");
     process.exit(254);
   }
-  const events = JSON.parse(readFileSync(new URL("./events.json", import.meta.url), "utf8"));
+  // Shift the fixed events so the newest is 5 minutes old: tests stay independent of the clock.
+  const raw = JSON.parse(readFileSync(new URL("./events.json", import.meta.url), "utf8"));
+  const shift = Date.now() - 5 * 60_000 - Math.max(...raw.map((e) => e.timestamp));
+  const events = raw.map((e) => ({ ...e, timestamp: e.timestamp + shift }));
   const start = Number(arg("--start-time"));
   const end = Number(arg("--end-time"));
   const pattern = arg("--filter-pattern");

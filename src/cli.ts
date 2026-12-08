@@ -38,7 +38,7 @@ examples:
   errors: `usage: ${BIN} errors <log-group> [flags]
 ERROR lines (WARN too with --warn) grouped by cause: message plus the error field, numbers and ids normalized.
 flags[8]:
-  --since <time>     15m, 2h, 3d, an ISO date or time (2026-01-05, 2026-01-05T10:00:00Z) or epoch ms (default 1h)
+  --since <time>     15m, 2h, 3d, an ISO date or time (2026-01-05, 2026-01-05T10:00:00Z) or epoch ms (default 1h); also --start, --start-time
   --until <time>     end of the window (default now)
   --warn             include WARN lines
   --limit <n>        groups to show (default 15)

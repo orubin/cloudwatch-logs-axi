@@ -164,6 +164,23 @@ describe("review fixes", () => {
   });
 });
 
+describe("time flag aliases", () => {
+  it("accepts the AWS CLI's names for the window", () => {
+    for (const [a, b] of [["--start", "--end"], ["--start-time", "--end-time"]]) {
+      const r = run(["errors", G, a, "2h", b, "1m"]);
+      expect(r.code, a).toBe(0);
+      expect(r.out).toContain("4 ERROR lines");
+    }
+  });
+
+  it("refuses two different values for the same end", () => {
+    const r = run(["errors", G, "--since", "2h", "--start", "3h"]);
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("--since and --start disagree");
+    expect(r.calls).toHaveLength(0);
+  });
+});
+
 describe("search", () => {
   it("filters by level and grep after parsing", () => {
     const r = run(["search", G, "--since", "2h", "--level", "ERROR", "--grep", "gateway"]);
@@ -184,7 +201,7 @@ describe("AXI contract", () => {
     const r = run(["errors", G, "--sinse", "1h"]);
     expect(r.code).toBe(2);
     expect(r.out).toContain("unknown flag --sinse for `errors`");
-    expect(r.out).toContain("--since, --until, --warn");
+    expect(r.out).toContain("--since, --until, --start, --end, --start-time, --end-time, --warn");
     expect(r.calls).toHaveLength(0);
   });
 
