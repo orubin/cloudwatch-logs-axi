@@ -13,7 +13,7 @@ commands[6]{command,description}:
   groups,"log groups by name prefix, with size and retention"
   errors,"ERROR lines in a window, grouped by cause, with counts, first and last seen"
   request,"every line that mentions one request, trace or record id, in time order"
-  routes,"HTTP request lines per route: count, 4xx, 5xx, p50 and p95 latency"
+  routes,"HTTP request lines per route: count, 4xx, 5xx, p50 and p95 latency (--errors-only: just the failing routes, fast)"
   search,"lines in a window by CloudWatch filter pattern, level or text"
 Read-only: it only calls sts get-caller-identity, logs describe-log-groups and logs filter-log-events.
 Emails, phone and ID numbers, JWTs and secret-named fields are redacted unless --raw.
@@ -64,18 +64,19 @@ examples:
   routes: `usage: ${BIN} routes <log-group> [flags]
 Aggregates request log lines that carry a path and a status (and a latency, if any) per method and route; ids in paths become :id.
 Latency: a key ending in _ms/_us/_ns/_s says its unit; a bare integer is nanoseconds (Go time.Duration), a bare fraction is ms; "12ms" / "1.5s" strings carry their unit; --latency-unit overrides.
-flags[10]:
+flags[11]:
   --since <time>     default 1h
   --until <time>     default now
   --pattern <p>      CloudWatch filter pattern for request lines (default '"status"'; '"status" -"health"' drops health checks)
   --prefix <path>    only routes whose path starts with this
   --sort <key>       errors (default), count or p95
   --limit <n>        routes to show (default 20)
+  --errors-only      only 4xx/5xx lines, filtered by CloudWatch: much faster for "which routes fail" (no totals or latency)
   --latency-unit <u> ns, us, ms or s, when the logs use another convention
   --scan <n>         lines to read at most (default 500000, paged)
 ${AWS}
 examples:
-  ${BIN} routes /aws/containers/orders --since 6h
+  ${BIN} routes /aws/containers/orders --since 6h --errors-only
   ${BIN} routes /aws/containers/orders --pattern '"request handled"' --prefix /api/v1/orders --sort p95
 `,
   search: `usage: ${BIN} search <log-group> [flags]

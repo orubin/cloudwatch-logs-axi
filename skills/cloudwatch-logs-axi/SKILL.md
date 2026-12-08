@@ -34,7 +34,7 @@ commands[6]{command,description}:
   groups,"log groups by name prefix, with size and retention"
   errors,"ERROR lines in a window, grouped by cause, with counts, first and last seen"
   request,"every line that mentions one request, trace or record id, in time order"
-  routes,"HTTP request lines per route: count, 4xx, 5xx, p50 and p95 latency"
+  routes,"HTTP request lines per route: count, 4xx, 5xx, p50 and p95 latency (--errors-only: just the failing routes, fast)"
   search,"lines in a window by CloudWatch filter pattern, level or text"
 Read-only: it only calls sts get-caller-identity, logs describe-log-groups and logs filter-log-events.
 Emails, phone and ID numbers, JWTs and secret-named fields are redacted unless --raw.
@@ -51,5 +51,5 @@ examples:
 1. `npx -y cloudwatch-logs-axi groups --prefix <service>`: find the log group.
 2. `npx -y cloudwatch-logs-axi errors <group> --since 2h`: what is failing, grouped by cause, with first and last seen.
 3. `npx -y cloudwatch-logs-axi request <group> <id> --since 24h`: everything one request, order or record logged, in order.
-4. `npx -y cloudwatch-logs-axi routes <group> --since 6h`: which endpoints return 5xx or are slow.
+4. `npx -y cloudwatch-logs-axi routes <group> --since 6h --errors-only`: which endpoints return 4xx/5xx, fast (CloudWatch filters the error lines). Drop `--errors-only` for totals and p50/p95 latency (reads every request line).
 5. `npx -y cloudwatch-logs-axi search <group> --level ERROR --grep <words>`: the raw lines behind one cause.

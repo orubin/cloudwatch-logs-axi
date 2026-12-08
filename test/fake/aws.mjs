@@ -3,7 +3,7 @@
 // test/fake/events.json, and records each call so tests can check the arguments.
 import { appendFileSync, readFileSync } from "node:fs";
 const args = process.argv.slice(2);
-if (process.env.FAKE_AWS_CALLS) appendFileSync(process.env.FAKE_AWS_CALLS, `${JSON.stringify(args)}\n`);
+if (process.env.FAKE_AWS_CALLS) appendFileSync(process.env.FAKE_AWS_CALLS, `${JSON.stringify([...args, `retry=${process.env.AWS_RETRY_MODE ?? ""}`])}\n`);
 const mode = process.env.FAKE_AWS_MODE ?? "ok";
 if (mode === "expired") {
   process.stderr.write("Error when retrieving token from sso: Token has expired and refresh failed\n");
@@ -27,8 +27,10 @@ if (args[0] === "sts") {
   const start = Number(arg("--start-time"));
   const end = Number(arg("--end-time"));
   const pattern = arg("--filter-pattern");
-  const terms = pattern ? [...pattern.matchAll(/\?(\S+)|"([^"]+)"/g)].map((m) => m[1] ?? m[2]) : [];
-  const hits = events.filter((e) => e.timestamp >= start && e.timestamp <= end && (!terms.length || terms.some((t) => e.message.includes(t))));
+  // Like CloudWatch, compare text with quotes and escapes ignored, so "status\":5 also matches inside an envelope.
+  const plain = (t) => t.replace(/[\\"]/g, "");
+  const terms = pattern ? [...pattern.matchAll(/\?("(?:[^"\\]|\\.)*"|\S+)|"((?:[^"\\]|\\.)*)"/g)].map((m) => plain(m[1] ?? m[2])) : [];
+  const hits = events.filter((e) => e.timestamp >= start && e.timestamp <= end && (!terms.length || terms.some((t) => plain(e.message).includes(t))));
   // Pages like the real CLI: --max-items per call, a NextToken while more remain, --starting-token to go on.
   const from = Number(args.includes("--starting-token") ? arg("--starting-token") : 0);
   const size = Number(arg("--max-items") ?? 1e9);

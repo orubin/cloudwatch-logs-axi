@@ -46,9 +46,9 @@ export const SPECS = {
   },
   routes: {
     name: "routes",
-    flags: { ...TIME_FLAGS, pattern: "string", prefix: "string", sort: "string", limit: "number", scan: "number", "latency-unit": "string", ...AWS_FLAGS },
+    flags: { ...TIME_FLAGS, pattern: "string", prefix: "string", sort: "string", limit: "number", scan: "number", "latency-unit": "string", "errors-only": "boolean", ...AWS_FLAGS },
     maxPositionals: 1,
-    usage: `${BIN} routes <log-group> [--since 1h] [--until <time>] [--pattern '<filter pattern>'] [--prefix /api] [--sort count|errors|p95] [--latency-unit ns|us|ms|s] [--limit <n>] [--scan <n>]`,
+    usage: `${BIN} routes <log-group> [--since 1h] [--until <time>] [--pattern '<filter pattern>'] [--prefix /api] [--sort count|errors|p95] [--latency-unit ns|us|ms|s] [--errors-only] [--limit <n>] [--scan <n>]`,
   },
 } satisfies Record<string, CommandSpec>;
 
@@ -102,7 +102,9 @@ export function aws(args: string[], o: AwsOpts): Promise<unknown> {
   // A JavaScript stand-in (the tests' fake) runs through node, which also works on Windows.
   const [exe, argv] = /\.(mjs|cjs|js)$/.test(bin) ? [process.execPath, [bin, ...full]] : [bin, full];
   return new Promise((resolve, reject) => {
-    const child = spawn(exe, argv, { stdio: ["ignore", "pipe", "pipe"], env: process.env });
+    // FilterLogEvents is throttled per account (5/s by default): let the CLI back off instead of failing.
+    const env = { AWS_RETRY_MODE: "adaptive", AWS_MAX_ATTEMPTS: "10", ...process.env };
+    const child = spawn(exe, argv, { stdio: ["ignore", "pipe", "pipe"], env });
     let out = "";
     let err = "";
     child.stdout.on("data", (d) => (out += d));
@@ -175,9 +177,19 @@ function windowOf(since: string | undefined, until: string | undefined, fallback
 
 const PAGE = 10_000;
 
+/** 4xx and 5xx status fields as JSON, as escaped JSON inside a shipper envelope, or as logfmt. */
+const ERROR_STATUS_PATTERN = ['"status\\":4', '"status\\":5', '"status\\": 4', '"status\\": 5', '"status=4', '"status=5', '"status_code\\":4', '"status_code\\":5', '"statusCode\\":4', '"statusCode\\":5']
+  .map((t) => `?${t}"`)
+  .join(" ");
+
+const SLICES = Math.max(1, Number(process.env.CWL_AXI_SLICES) || 3);
+
 /**
- * Pages through filter-log-events (`--max-items` + `--starting-token`), handing each batch to `onBatch`,
- * so a whole day of request lines is counted without holding it all in memory. Stops after `maxTotal`.
+ * Reads the window through filter-log-events and hands batches to `onBatch` in time order, oldest first.
+ * The window is cut into up to 3 time slices fetched at once (FilterLogEvents allows about 5 calls a
+ * second per account, so more would only be throttled), each paged with `--max-items` +
+ * `--starting-token`. Later slices are held until the earlier ones are done, so order is kept.
+ * Stops after `maxTotal` events in all.
  */
 async function scanEvents(
   group: string,
@@ -187,20 +199,47 @@ async function scanEvents(
   o: AwsOpts,
   onBatch: (events: RawEvent[]) => void,
 ): Promise<{ scanned: number; capped: boolean }> {
-  let token: string | undefined;
+  const span = w.end - w.start;
+  const n = span >= 30 * 60_000 ? SLICES : 1;
+  const bounds = Array.from({ length: n }, (_, i) => [w.start + Math.floor((span * i) / n), i === n - 1 ? w.end : w.start + Math.floor((span * (i + 1)) / n) - 1]);
   let scanned = 0;
-  do {
-    const size = Math.min(PAGE, maxTotal - scanned);
-    const args = ["logs", "filter-log-events", "--log-group-name", group, "--start-time", String(w.start), "--end-time", String(w.end), "--max-items", String(size)];
-    if (pattern) args.push("--filter-pattern", pattern);
-    if (token) args.push("--starting-token", token);
-    const res = (await aws(args, o)) as { events?: RawEvent[]; NextToken?: string; nextToken?: string };
-    const events = res.events ?? [];
-    scanned += events.length;
-    onBatch(events);
-    token = res.NextToken ?? res.nextToken;
-  } while (token && scanned < maxTotal);
-  return { scanned, capped: Boolean(token) };
+  let capped = false;
+  let next = 0; // the slice whose batches may be delivered now
+  const held: RawEvent[][][] = bounds.map(() => []);
+  const finished = bounds.map(() => false);
+  const flush = () => {
+    while (next < bounds.length) {
+      for (const batch of held[next].splice(0)) onBatch(batch);
+      if (!finished[next]) return;
+      next += 1;
+    }
+  };
+  await Promise.all(
+    bounds.map(async ([start, end], i) => {
+      let token: string | undefined;
+      do {
+        const size = Math.min(PAGE, maxTotal - scanned);
+        if (size <= 0) {
+          capped = true;
+          break;
+        }
+        const args = ["logs", "filter-log-events", "--log-group-name", group, "--start-time", String(start), "--end-time", String(end), "--max-items", String(size)];
+        if (pattern) args.push("--filter-pattern", pattern);
+        if (token) args.push("--starting-token", token);
+        const res = (await aws(args, o)) as { events?: RawEvent[]; NextToken?: string; nextToken?: string };
+        const events = res.events ?? [];
+        scanned += events.length;
+        held[i].push(events);
+        if (i === next) flush();
+        token = res.NextToken ?? res.nextToken;
+        if (token && scanned >= maxTotal) capped = true;
+      } while (token && scanned < maxTotal);
+      finished[i] = true;
+      flush();
+    }),
+  );
+  flush();
+  return { scanned, capped };
 }
 
 async function filterEvents(group: string, w: Window, pattern: string | undefined, max: number, o: AwsOpts): Promise<{ events: RawEvent[]; capped: boolean }> {
@@ -388,8 +427,12 @@ export async function routes(args: string[]): Promise<Out | string> {
   if (!["count", "errors", "p95"].includes(sort)) throw new AxiError(`unknown --sort "${sort}"`, "VALIDATION_ERROR", ["Use count, errors or p95"]);
   const unit = str(p, "latency-unit") as LatencyUnit | undefined;
   if (unit && !["ns", "us", "ms", "s"].includes(unit)) throw new AxiError(`unknown --latency-unit "${unit}"`, "VALIDATION_ERROR", ["Use ns, us, ms or s"]);
+  const errorsOnly = bool(p, "errors-only");
   const lines: LogLine[] = [];
-  const { capped } = await scanEvents(group, w, str(p, "pattern") ?? '"status"', scan, o, (batch) => {
+  // --errors-only asks CloudWatch for 4xx/5xx lines only (JSON, escaped JSON inside an envelope, logfmt),
+  // which skips the health checks and successes that make up most of a window; statuses are re-checked here.
+  const pattern = str(p, "pattern") ?? (errorsOnly ? ERROR_STATUS_PATTERN : '"status"');
+  const { capped } = await scanEvents(group, w, pattern, scan, o, (batch) => {
     // Keep only what route stats need: a parsed line per request, nothing else.
     for (const e of batch) {
       const l = parseEvent(e, true);
@@ -397,16 +440,32 @@ export async function routes(args: string[]): Promise<Out | string> {
     }
   });
   let stats = routeStats(lines, unit);
+  if (errorsOnly) stats = stats.filter((s) => s.s4xx + s.s5xx > 0);
   const prefix = str(p, "prefix");
   if (prefix) stats = stats.filter((s) => s.route.replace(/^[A-Z]+ /, "").startsWith(prefix));
+  const limit = num(p, "limit", 20);
+  if (!stats.length && errorsOnly) return `routes: 0 error responses (4xx/5xx) in ${group}, ${w.label}`;
   if (!stats.length) return `routes: 0 request lines with a path and status in ${group}, ${w.label}${str(p, "pattern") ? "" : ' (searched lines containing "status"; pass --pattern to change it)'}`;
   const total = stats.reduce((n, s) => n + s.count, 0);
   const p95 = (s: (typeof stats)[number]) => percentile(s.latencies, 95) ?? 0;
   stats.sort((a, b) =>
     sort === "count" ? b.count - a.count : sort === "p95" ? p95(b) - p95(a) : b.s5xx - a.s5xx || b.s4xx - a.s4xx || b.count - a.count,
   );
-  const limit = num(p, "limit", 20);
   const ms = (v: number | undefined) => (v === undefined ? null : v < 10 ? Math.round(v * 100) / 100 : Math.round(v));
+  if (errorsOnly) {
+    const e4 = stats.reduce((n, s) => n + s.s4xx, 0);
+    const e5 = stats.reduce((n, s) => n + s.s5xx, 0);
+    stats.sort((a, b) => b.s5xx - a.s5xx || b.s4xx - a.s4xx);
+    const outE: Out = {
+      group,
+      window: w.label,
+      count: `${e5 + e4} error responses on ${plural(stats.length, "route")}: ${e5} 5xx, ${e4} 4xx${capped ? ` (PARTIAL: stopped after ${scan} lines)` : ""}`,
+      routes: stats.slice(0, limit).map((s) => ({ route: s.route, http5xx: s.s5xx, http4xx: s.s4xx })),
+      help: [`Totals, success counts and latency need the full scan: run without --errors-only`],
+    };
+    if (stats.length > limit) (outE.help as string[]).push(`Run with \`--limit ${stats.length}\` for every route`);
+    return outE;
+  }
   const out: Out = {
     group,
     window: w.label,

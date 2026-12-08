@@ -164,6 +164,35 @@ describe("review fixes", () => {
   });
 });
 
+describe("speed", () => {
+  it("routes --errors-only asks CloudWatch for 4xx/5xx lines only, and lists just those routes", () => {
+    const r = run(["routes", G, "--since", "2h", "--errors-only"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("3 error responses on 1 route: 3 5xx, 0 4xx");
+    expect(r.out).toContain("POST /api/v1/orders,3,0");
+    expect(r.out).not.toContain("GET /api/v1/orders");
+    const pattern = r.calls.find((c) => c[1] === "filter-log-events")!;
+    expect(pattern[pattern.indexOf("--filter-pattern") + 1]).toContain('?"status\\":5"');
+  });
+
+  it("splits a long window into time slices and still counts every line once", () => {
+    const r = run(["routes", G, "--since", "2h"]);
+    const slices = new Set(r.calls.filter((c) => c[1] === "filter-log-events").map((c) => c[c.indexOf("--start-time") + 1]));
+    expect(slices.size).toBe(3);
+    expect(r.out).toContain("53 requests on 3 routes");
+  });
+
+  it("keeps a short window in one call", () => {
+    const r = run(["routes", G, "--since", "20m"]);
+    expect(r.calls.filter((c) => c[1] === "filter-log-events")).toHaveLength(1);
+  });
+
+  it("turns on the AWS CLI's adaptive retries, so throttling backs off instead of failing", () => {
+    const r = run(["groups"]);
+    expect(r.calls[0].at(-1)).toBe("retry=adaptive");
+  });
+});
+
 describe("time flag aliases", () => {
   it("accepts the AWS CLI's names for the window", () => {
     for (const [a, b] of [["--start", "--end"], ["--start-time", "--end-time"]]) {
