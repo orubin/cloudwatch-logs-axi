@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { AxiError, installSessionStartHooks, sessionStartHookStatus } from "axi-sdk-js";
+import { AxiError } from "axi-sdk-js";
 import { bool, num, parseArgs, str, type CommandSpec } from "./args.js";
 import {
   fieldsText,
@@ -11,6 +11,7 @@ import {
   parseTime,
   percentile,
   routeStats,
+  type LatencyUnit,
   type LogLine,
   type RawEvent,
 } from "./logs.js";
@@ -25,7 +26,7 @@ export const SPECS = {
   groups: { name: "groups", flags: { prefix: "string", limit: "number", ...AWS_FLAGS }, maxPositionals: 0, usage: `${BIN} groups [--prefix <text>] [--limit <n>]` },
   search: {
     name: "search",
-    flags: { since: "string", until: "string", pattern: "string", grep: "string", level: "string", limit: "number", full: "boolean", raw: "boolean", ...AWS_FLAGS },
+    flags: { since: "string", until: "string", pattern: "string", grep: "string", level: "string", limit: "number", scan: "number", full: "boolean", raw: "boolean", ...AWS_FLAGS },
     maxPositionals: 1,
     usage: `${BIN} search <log-group> [--since 1h] [--until <time>] [--pattern '<filter pattern>'] [--grep <text>] [--level ERROR] [--limit <n>] [--full] [--raw]`,
   },
@@ -43,11 +44,10 @@ export const SPECS = {
   },
   routes: {
     name: "routes",
-    flags: { since: "string", until: "string", pattern: "string", prefix: "string", sort: "string", limit: "number", scan: "number", ...AWS_FLAGS },
+    flags: { since: "string", until: "string", pattern: "string", prefix: "string", sort: "string", limit: "number", scan: "number", "latency-unit": "string", ...AWS_FLAGS },
     maxPositionals: 1,
-    usage: `${BIN} routes <log-group> [--since 1h] [--until <time>] [--pattern '<filter pattern>'] [--prefix /api] [--sort count|errors|p95] [--limit <n>] [--scan <n>]`,
+    usage: `${BIN} routes <log-group> [--since 1h] [--until <time>] [--pattern '<filter pattern>'] [--prefix /api] [--sort count|errors|p95] [--latency-unit ns|us|ms|s] [--limit <n>] [--scan <n>]`,
   },
-  setup: { name: "setup", flags: { project: "boolean" }, maxPositionals: 1, usage: `${BIN} setup hooks [--project]` },
 } satisfies Record<string, CommandSpec>;
 
 // ---------------------------------------------------------------------------
@@ -157,6 +157,36 @@ function windowOf(since: string | undefined, until: string | undefined, fallback
   return { start, end, label: `${iso(start)} to ${iso(end)} UTC` };
 }
 
+const PAGE = 10_000;
+
+/**
+ * Pages through filter-log-events (`--max-items` + `--starting-token`), handing each batch to `onBatch`,
+ * so a whole day of request lines is counted without holding it all in memory. Stops after `maxTotal`.
+ */
+async function scanEvents(
+  group: string,
+  w: Window,
+  pattern: string | undefined,
+  maxTotal: number,
+  o: AwsOpts,
+  onBatch: (events: RawEvent[]) => void,
+): Promise<{ scanned: number; capped: boolean }> {
+  let token: string | undefined;
+  let scanned = 0;
+  do {
+    const size = Math.min(PAGE, maxTotal - scanned);
+    const args = ["logs", "filter-log-events", "--log-group-name", group, "--start-time", String(w.start), "--end-time", String(w.end), "--max-items", String(size)];
+    if (pattern) args.push("--filter-pattern", pattern);
+    if (token) args.push("--starting-token", token);
+    const res = (await aws(args, o)) as { events?: RawEvent[]; NextToken?: string; nextToken?: string };
+    const events = res.events ?? [];
+    scanned += events.length;
+    onBatch(events);
+    token = res.NextToken ?? res.nextToken;
+  } while (token && scanned < maxTotal);
+  return { scanned, capped: Boolean(token) };
+}
+
 async function filterEvents(group: string, w: Window, pattern: string | undefined, max: number, o: AwsOpts): Promise<{ events: RawEvent[]; capped: boolean }> {
   const args = ["logs", "filter-log-events", "--log-group-name", group, "--start-time", String(w.start), "--end-time", String(w.end), "--max-items", String(max + 1)];
   if (pattern) args.push("--filter-pattern", pattern);
@@ -186,8 +216,11 @@ export async function home(): Promise<Out> {
     out.account = id.Account ?? "?";
     out.identity = (id.Arn ?? "").split("/").slice(0, 2).join("/") || "?";
   } catch (e) {
-    out.account = `not signed in (${(e as AxiError).message})`;
-    out.help = [`Run \`aws sso login${o.profile ? ` --profile ${o.profile}` : ""}\`, then \`${cmd()}\` again`, `Or pick a profile: \`${cmd()} groups --profile <name> --region <region>\``];
+    const err = e as AxiError;
+    out.account = err.code === "AWS_AUTH" ? `not signed in (${err.message})` : `unknown (${err.message})`;
+    out.help = err.code === "AWS_AUTH"
+      ? [`Run \`aws sso login${o.profile ? ` --profile ${o.profile}` : ""}\`, then \`${cmd()}\` again`, `Or pick a profile: \`${cmd()} groups --profile <name> --region <region>\``]
+      : err.suggestions;
     return out;
   }
   out.profile = o.profile ?? "(default)";
@@ -232,23 +265,33 @@ export async function search(args: string[]): Promise<Out | string> {
   const limit = num(p, "limit", 50);
   const level = str(p, "level")?.toUpperCase();
   const grep = str(p, "grep")?.toLowerCase();
-  // --grep and --level filter after parsing, so scan more than we show.
-  const scan = grep || level ? Math.max(limit * 20, 1000) : limit;
-  const { events, capped } = await filterEvents(group, w, str(p, "pattern"), scan, o);
-  let lines = events.map((e) => parseEvent(e, !bool(p, "raw")));
-  if (level) lines = lines.filter((l) => l.level === level);
-  if (grep) lines = lines.filter((l) => JSON.stringify(l).toLowerCase().includes(grep));
+  const raw = bool(p, "raw");
+  // Walk the whole window (CloudWatch pages oldest first) and keep the newest matches, so "latest
+  // last" holds. --grep matches the unredacted line, so an id the user typed still finds its lines.
+  let lines: LogLine[] = [];
+  let matched = 0;
+  const { capped } = await scanEvents(group, w, str(p, "pattern"), num(p, "scan", 200_000), o, (batch) => {
+    for (const e of batch) {
+      if (grep && !JSON.stringify(parseEvent(e, false)).toLowerCase().includes(grep)) continue;
+      const l = parseEvent(e, !raw);
+      if (level && l.level !== level) continue;
+      matched += 1;
+      lines.push(l);
+      if (lines.length > limit * 2) lines = lines.slice(-limit);
+    }
+  });
+  lines = lines.slice(-limit);
   const scope = [str(p, "pattern") && `pattern ${str(p, "pattern")}`, level && `level ${level}`, grep && `grep "${grep}"`].filter(Boolean).join(", ");
-  if (!lines.length) return `search: 0 matching log lines in ${group}${scope ? ` (${scope})` : ""}, ${w.label}`;
-  const shown = lines.slice(-limit);
+  if (!lines.length) return `search: 0 matching log lines in ${group}${scope ? ` (${scope})` : ""}, ${w.label}${capped ? " (PARTIAL: the scan stopped before the end of the window; narrow it or raise --scan)" : ""}`;
+  const shown = lines;
   const out: Out = {
     group,
     window: w.label,
-    count: `${shown.length} of ${lines.length}${capped ? "+" : ""} matching lines${scope ? ` (${scope})` : ""}, latest last`,
+    count: `${shown.length} of ${matched}${capped ? "+" : ""} matching lines${scope ? ` (${scope})` : ""}, latest last${capped ? " (PARTIAL: the scan stopped before the end of the window)" : ""}`,
     lines: shown.map((l) => row(l, bool(p, "full"))),
   };
   const help: string[] = [];
-  if (capped || lines.length > limit) help.push(`More lines exist: narrow with \`--pattern\`, \`--since\` / \`--until\`, or raise \`--limit\``);
+  if (capped || matched > limit) help.push(`More lines exist: narrow with \`--pattern\`, \`--since\` / \`--until\`, or raise \`--limit\``);
   help.push(`Run \`${cmd()} errors ${group} --since <window>\` for errors grouped by cause`);
   out.help = help;
   return out;
@@ -274,7 +317,7 @@ export async function request(args: string[]): Promise<Out | string> {
     summary: `${plural(lines.length, "line")}${capped ? "+" : ""} from ${new Date(lines[0].time).toISOString().slice(0, 23)}Z over ${span < 1000 ? `${span}ms` : `${(span / 1000).toFixed(1)}s`}, ${plural(errors, "error")}, ${plural(warns, "warning")}, sources: ${[...new Set(lines.map((l) => l.source))].join(", ")}`,
     lines: lines.map((l) => row(l, bool(p, "full"))),
   };
-  if (capped) out.help = [`More lines mention it: raise \`--limit\` or narrow \`--since\` / \`--until\``];
+  if (capped) out.help = [`These are the first ${lines.length} lines in time: more mention it. Raise \`--limit\` or move \`--since\` later`];
   return out;
 }
 
@@ -283,12 +326,19 @@ export async function errors(args: string[]): Promise<Out | string> {
   const group = requireGroup(p, SPECS.errors);
   const o = awsOpts(p);
   const w = windowOf(str(p, "since"), str(p, "until"), "1h");
-  const scan = num(p, "scan", 5000);
+  const scan = num(p, "scan", 200_000);
   const levels = bool(p, "warn") ? ["ERROR", "WARN"] : ["ERROR"];
   // A broad server-side filter keeps the scan small; levels are then checked on the parsed line.
-  const pattern = bool(p, "warn") ? '?ERROR ?error ?WARN ?warn ?Error ?Warn ?panic ?FATAL' : "?ERROR ?error ?Error ?panic ?FATAL ?Exception";
-  const { events, capped } = await filterEvents(group, w, pattern, scan, o);
-  const lines = events.map((e) => parseEvent(e, !bool(p, "raw"))).filter((l) => levels.includes(l.level));
+  const pattern = bool(p, "warn")
+    ? "?ERROR ?error ?Error ?err ?WARN ?warn ?Warn ?panic ?FATAL ?fatal ?Exception ?CRITICAL ?critical"
+    : "?ERROR ?error ?Error ?err ?panic ?FATAL ?fatal ?Exception ?CRITICAL ?critical";
+  const lines: LogLine[] = [];
+  const { capped } = await scanEvents(group, w, pattern, scan, o, (batch) => {
+    for (const e of batch) {
+      const l = parseEvent(e, !bool(p, "raw"));
+      if (levels.includes(l.level)) lines.push(l);
+    }
+  });
   if (!lines.length) return `errors: 0 ${levels.join("/")} lines in ${group}, ${w.label}${capped ? ` (scanned the first ${scan} candidate lines)` : ""}`;
   const gs = groupErrors(lines);
   const limit = num(p, "limit", 15);
@@ -317,23 +367,34 @@ export async function routes(args: string[]): Promise<Out | string> {
   const group = requireGroup(p, SPECS.routes);
   const o = awsOpts(p);
   const w = windowOf(str(p, "since"), str(p, "until"), "1h");
-  const scan = num(p, "scan", 20000);
+  const scan = num(p, "scan", 500_000);
   const sort = str(p, "sort") ?? "errors";
   if (!["count", "errors", "p95"].includes(sort)) throw new AxiError(`unknown --sort "${sort}"`, "VALIDATION_ERROR", ["Use count, errors or p95"]);
-  const { events, capped } = await filterEvents(group, w, str(p, "pattern") ?? '"status"', scan, o);
-  let stats = routeStats(events.map((e) => parseEvent(e, true)));
+  const unit = str(p, "latency-unit") as LatencyUnit | undefined;
+  if (unit && !["ns", "us", "ms", "s"].includes(unit)) throw new AxiError(`unknown --latency-unit "${unit}"`, "VALIDATION_ERROR", ["Use ns, us, ms or s"]);
+  const lines: LogLine[] = [];
+  const { capped } = await scanEvents(group, w, str(p, "pattern") ?? '"status"', scan, o, (batch) => {
+    // Keep only what route stats need: a parsed line per request, nothing else.
+    for (const e of batch) {
+      const l = parseEvent(e, true);
+      if (l.fields.path !== undefined || l.fields.route !== undefined || l.fields.uri !== undefined || l.fields.url !== undefined) lines.push(l);
+    }
+  });
+  let stats = routeStats(lines, unit);
   const prefix = str(p, "prefix");
   if (prefix) stats = stats.filter((s) => s.route.replace(/^[A-Z]+ /, "").startsWith(prefix));
   if (!stats.length) return `routes: 0 request lines with a path and status in ${group}, ${w.label}${str(p, "pattern") ? "" : ' (searched lines containing "status"; pass --pattern to change it)'}`;
   const total = stats.reduce((n, s) => n + s.count, 0);
-  const key = (s: (typeof stats)[number]) => (sort === "count" ? s.count : sort === "p95" ? (percentile(s.latencies, 95) ?? 0) : s.s5xx * 1e6 + s.s4xx * 1e3 + s.count);
-  stats.sort((a, b) => key(b) - key(a));
+  const p95 = (s: (typeof stats)[number]) => percentile(s.latencies, 95) ?? 0;
+  stats.sort((a, b) =>
+    sort === "count" ? b.count - a.count : sort === "p95" ? p95(b) - p95(a) : b.s5xx - a.s5xx || b.s4xx - a.s4xx || b.count - a.count,
+  );
   const limit = num(p, "limit", 20);
   const ms = (v: number | undefined) => (v === undefined ? null : v < 10 ? Math.round(v * 100) / 100 : Math.round(v));
   const out: Out = {
     group,
     window: w.label,
-    count: `${total} requests on ${plural(stats.length, "route")}, ${stats.reduce((n, s) => n + s.s5xx, 0)} 5xx, ${stats.reduce((n, s) => n + s.s4xx, 0)} 4xx${capped ? ` (scan stopped at ${scan} lines: narrow the window for exact counts)` : ""}`,
+    count: `${total} requests on ${plural(stats.length, "route")}, ${stats.reduce((n, s) => n + s.s5xx, 0)} 5xx, ${stats.reduce((n, s) => n + s.s4xx, 0)} 4xx${capped ? ` (PARTIAL: stopped after ${scan} lines; narrow the window, raise --scan, or exclude noise like --pattern '"status" -"health"')` : ""}`,
     routes: stats.slice(0, limit).map((s) => ({ route: s.route, count: s.count, http5xx: s.s5xx, http4xx: s.s4xx, p50_ms: ms(percentile(s.latencies, 50)), p95_ms: ms(percentile(s.latencies, 95)) })),
   };
   const help: string[] = [];
@@ -341,23 +402,4 @@ export async function routes(args: string[]): Promise<Out | string> {
   help.push(`Run \`${cmd()} search ${group} --grep "<route>" --since <window>\` for one route's lines`);
   out.help = help;
   return out;
-}
-
-export async function setup(args: string[]): Promise<Out> {
-  const p = parseArgs(args, SPECS.setup);
-  if (p.positionals[0] !== "hooks") throw new AxiError(`unknown setup target "${p.positionals[0] ?? ""}"`, "VALIDATION_ERROR", [`Run \`${cmd()} setup hooks\``]);
-  const self = (process.argv[1] ?? "").replace(/\\/g, "/");
-  if (self.endsWith(`/plugin/${BIN}.mjs`)) return { setup: "nothing to do: the Claude Code plugin already loads this tool's skill" };
-  const scope = bool(p, "project") ? "project" : "user";
-  const errs: string[] = [];
-  await installSessionStartHooks({ scope, marker: BIN, binaryNames: [BIN], distEntrypoints: [`dist/bin/${BIN}.js`], onError: (m) => errs.push(m) });
-  const status = sessionStartHookStatus({ scope, marker: BIN });
-  const installed = [status.claude, status.codex, status.opencode].filter((s) => s.installed).length;
-  if (!installed) throw new AxiError(`no session hook was installed (${scope} scope)`, "SETUP_FAILED", [...errs.slice(0, 3), `Install the CLI globally first: \`npm i -g ${BIN}\``]);
-  return {
-    setup: `session hooks installed or already up to date in ${installed} of 3 agents (${scope} scope)`,
-    claude: status.claude.installed ? status.claude.path : "not installed",
-    codex: status.codex.installed ? status.codex.path : "not installed",
-    opencode: status.opencode.installed ? status.opencode.path : "not installed",
-  };
 }

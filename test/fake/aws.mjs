@@ -26,7 +26,13 @@ if (args[0] === "sts") {
   const pattern = arg("--filter-pattern");
   const terms = pattern ? [...pattern.matchAll(/\?(\S+)|"([^"]+)"/g)].map((m) => m[1] ?? m[2]) : [];
   const hits = events.filter((e) => e.timestamp >= start && e.timestamp <= end && (!terms.length || terms.some((t) => e.message.includes(t))));
-  process.stdout.write(JSON.stringify({ events: hits.slice(0, Number(arg("--max-items") ?? 1e9)) }));
+  // Pages like the real CLI: --max-items per call, a NextToken while more remain, --starting-token to go on.
+  const from = Number(args.includes("--starting-token") ? arg("--starting-token") : 0);
+  const size = Number(arg("--max-items") ?? 1e9);
+  const page = hits.slice(from, from + size);
+  const out = { events: page };
+  if (from + size < hits.length) out.NextToken = String(from + size);
+  process.stdout.write(JSON.stringify(out));
 } else {
   process.stderr.write(`fake aws: unexpected call ${args.join(" ")}\n`);
   process.exit(2);

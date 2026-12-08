@@ -23,14 +23,13 @@ It uses the AWS CLI's own login: pass `--profile` and `--region` (or set AWS_PRO
 
 ```
 usage: cloudwatch-logs-axi [command] [args] [flags]
-commands[7]{command,description}:
+commands[6]{command,description}:
   (none),"home view: the AWS account and region in use, and what to run next"
   groups,"log groups by name prefix, with size and retention"
   errors,"ERROR lines in a window, grouped by cause, with counts, first and last seen"
   request,"every line that mentions one request, trace or record id, in time order"
   routes,"HTTP request lines per route: count, 4xx, 5xx, p50 and p95 latency"
   search,"lines in a window by CloudWatch filter pattern, level or text"
-  setup,"setup hooks: add the home view to Claude Code, Codex and OpenCode session start"
 Read-only: it only calls sts get-caller-identity, logs describe-log-groups and logs filter-log-events.
 Emails, phone and ID numbers, JWTs and secret-named fields are redacted unless --raw.
 Kubernetes shipper envelopes (fluent-bit, fluentd) are unwrapped to the app's own JSON line.

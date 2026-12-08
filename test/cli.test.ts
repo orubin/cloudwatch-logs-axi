@@ -129,6 +129,41 @@ describe("routes", () => {
   });
 });
 
+describe("review fixes", () => {
+  it("search keeps the newest lines when a window spans many pages", () => {
+    const r = run(["search", G, "--since", "2h", "--limit", "2", "--scan", "100000"]);
+    expect(r.out).toContain("2 of 56 matching lines");
+    expect(r.out).toContain("panic: runtime error");
+  });
+
+  it("search --grep finds an id even though the output redacts it", () => {
+    const r = run(["search", G, "--since", "2h", "--grep", "123456782"]);
+    expect(r.out).toContain("1 of 1 matching lines");
+    expect(r.out).toContain("<id-number>");
+    // The id appears only where the agent's own --grep is echoed back, never in a log line.
+    expect(r.out.split("\n").filter((l) => l.includes("123456782")).every((l) => l.startsWith("count:"))).toBe(true);
+  });
+
+  it("routes pages through the whole window", () => {
+    const r = run(["routes", G, "--since", "2h"]);
+    const pages = r.calls.filter((c) => c[1] === "filter-log-events");
+    expect(pages.length).toBeGreaterThanOrEqual(1);
+    expect(r.out).toContain("53 requests on 3 routes");
+  });
+
+  it("puts a route with a 5xx above one with many 4xx", () => {
+    expect(run(["routes", G, "--since", "2h"]).out).toMatch(/routes\[3\][^\n]*\n {2}POST \/api\/v1\/orders,3,3,0/);
+  });
+
+  it("rejects a bare number as a time", () => {
+    expect(run(["errors", G, "--since", "2024"]).code).toBe(2);
+  });
+
+  it("has no setup command (no session hook by design)", () => {
+    expect(run(["setup", "hooks"]).code).toBe(2);
+  });
+});
+
 describe("search", () => {
   it("filters by level and grep after parsing", () => {
     const r = run(["search", G, "--since", "2h", "--level", "ERROR", "--grep", "gateway"]);

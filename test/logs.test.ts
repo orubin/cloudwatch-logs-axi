@@ -45,6 +45,35 @@ describe("redaction", () => {
     expect(redactValue("meta", { password: "p", note: "mail me at a@b.co" })).toEqual({ password: "<secret>", note: "mail me at <email>" });
   });
 
+  it("redacts secrets in plain-text and logfmt lines", () => {
+    expect(redactText("level=info msg=login user=bob password=hunter2hunter2")).toBe("level=info msg=login user=bob password=<secret>");
+    expect(redactText("GET /cb?access_token=abcdef123456&x=1 200")).toBe("GET /cb?access_token=<secret>&x=1 200");
+    expect(redactText("Authorization: Token abc123def456")).toBe("Authorization: <secret>");
+  });
+
+  it("parses JSON with leading spaces, so key rules apply", () => {
+    expect(parseEvent({ timestamp: 1, message: '  {"password":"hunter2hunter2","msg":"x"}' }).fields.password).toBe("<secret>");
+  });
+
+  it("matches personal and secret keys in any spelling", () => {
+    for (const k of ["home_address", "homeAddress", "date_of_birth", "customer-name", "credentials", "client_ip", "remoteAddr", "x-forwarded-for"]) {
+      expect(redactValue(k, "value"), k).not.toBe("value");
+    }
+    expect(redactValue("status", 200)).toBe(200);
+    expect(redactValue("path", "/a")).toBe("/a");
+  });
+
+  it("redacts ID and card numbers sent as JSON numbers", () => {
+    expect(redactValue("resident_id", 123456782)).toBe("<id-number>");
+    expect(redactValue("cc", 4111111111111111)).toBe("<card>");
+    expect(redactValue("count", 42)).toBe(42);
+  });
+
+  it("catches 9-digit ids after a colon or dash and at a sentence end", () => {
+    expect(redactText("tz:123456782 resident-123456782 id 123456782.")).toBe("tz:<id-number> resident-<id-number> id <id-number>.");
+    expect(redactText("took 0.123456789s, at 1234567890123")).toBe("took 0.123456789s, at 1234567890123");
+  });
+
   it("can be switched off", () => {
     expect(parseEvent(envelope({ msg: "a@b.co" }), false).msg).toBe("a@b.co");
   });
@@ -76,10 +105,24 @@ describe("routes", () => {
     expect(latencyMs("latency", 1_200_000_000)).toBe(1200);
   });
 
-  it("decides nanoseconds once per field, so fast requests are not read as seconds", () => {
-    const lines = [80_000, 90_000, 1_200_000_000].map((ns) => parseEvent(envelope({ msg: "request handled", method: "GET", path: "/a", status: 200, latency: ns })));
-    const [s] = routeStats(lines);
-    expect(s.latencies).toEqual([0.08, 0.09, 1200]);
+  it("reads bare integer latencies as nanoseconds, even when all are small", () => {
+    const lines = [80_000, 90_000].map((ns) => parseEvent(envelope({ msg: "request handled", method: "GET", path: "/a", status: 200, latency: ns })));
+    expect(routeStats(lines)[0].latencies).toEqual([0.08, 0.09]);
+  });
+
+  it("never lets one large value change the unit of the others", () => {
+    const lines = [120, 130, 200_000].map((ms) => parseEvent(envelope({ method: "GET", path: "/a", status: 200, latency_ms: ms })));
+    expect(routeStats(lines)[0].latencies).toEqual([120, 130, 200_000]);
+  });
+
+  it("takes an explicit unit when the logs use another convention", () => {
+    const lines = [120, 130].map((ms) => parseEvent(envelope({ method: "GET", path: "/a", status: 200, latency: ms })));
+    expect(routeStats(lines, "ms")[0].latencies).toEqual([120, 130]);
+  });
+
+  it("reads status before code, and ignores a non-numeric code", () => {
+    const l = parseEvent(envelope({ method: "GET", path: "/a", code: "E42", status: 500 }));
+    expect(routeStats([l])[0]).toMatchObject({ s5xx: 1 });
   });
 
   it("counts 4xx and 5xx per method and route", () => {
@@ -102,5 +145,8 @@ describe("parseTime", () => {
     expect(parseTime("2026-01-05T10:00:00Z", now)).toBe(Date.parse("2026-01-05T10:00:00Z"));
     expect(parseTime("1700000000000", now)).toBe(1_700_000_000_000);
     expect(parseTime("yesterday-ish", now)).toBeUndefined();
+    expect(parseTime("5", now)).toBeUndefined();
+    expect(parseTime("2024", now)).toBeUndefined();
+    expect(parseTime("2026-01-05", now)).toBe(Date.parse("2026-01-05"));
   });
 });

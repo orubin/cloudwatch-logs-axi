@@ -56,7 +56,8 @@ export function parseEvent(e: RawEvent, redact = true): LogLine {
   return { time, source, level: normalizeLevel(level), msg: redact ? redactText(msg) : msg, fields };
 }
 
-function tryJson(s: string): unknown {
+function tryJson(raw: string): unknown {
+  const s = raw.trim();
   if (!s.startsWith("{")) return s;
   try {
     return JSON.parse(s);
@@ -70,9 +71,19 @@ function isObject(v: unknown): v is Record<string, unknown> {
 }
 
 function shortStream(stream: string): string {
-  // fluent-bit names streams like `<pod>_<ns>_<container>-<hash>`: keep the pod part.
-  const first = stream.split(/[_/]/).find(Boolean) ?? stream;
-  return first.length > 60 ? `${first.slice(0, 57)}...` : first;
+  let name: string;
+  if (/^\d{4}\/\d{2}\/\d{2}\//.test(stream)) {
+    // Lambda: `2026/01/05/[$LATEST]<instance id>`: the instance id tells invocations apart.
+    name = stream.split("]").pop() || stream;
+  } else if (stream.startsWith("ecs/") || stream.split("/").length === 3) {
+    // ECS: `<prefix>/<container>/<task id>`.
+    const [, container, task] = stream.split("/");
+    name = `${container}/${(task ?? "").slice(0, 8)}`;
+  } else {
+    // fluent-bit: `<pod>_<namespace>_<container>-<hash>`: keep the pod (or the first path part).
+    name = stream.split(/[_/]/).find(Boolean) ?? stream;
+  }
+  return name.length > 60 ? `${name.slice(0, 57)}...` : name;
 }
 
 function normalizeLevel(l: string): string {
@@ -82,7 +93,8 @@ function normalizeLevel(l: string): string {
 }
 
 function guessLevel(text: string): string {
-  if (/\b(ERROR|FATAL|PANIC|Exception)\b|\bpanic:|\bTraceback\b/.test(text)) return "ERROR";
+  if (/\b(ERROR|FATAL|PANIC|Exception)\b|\bpanic:|\bTraceback\b/.test(text) || /\blevel=(error|err|fatal|critical)\b/i.test(text)) return "ERROR";
+  if (/\blevel=warn(ing)?\b/i.test(text)) return "WARN";
   if (/\bWARN(ING)?\b/.test(text)) return "WARN";
   return "";
 }
@@ -96,25 +108,48 @@ const RULES: [RegExp, string][] = [
   [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "<email>"],
   // Israeli mobile and landline numbers, local or +972 form.
   [/(?<![\d-])(?:\+972[-\s]?|0)(?:[23489]|5\d|7\d)[-\s]?\d{3}[-\s]?\d{4}(?![\d-])/g, "<phone>"],
-  // 9-digit Israeli ID numbers (teudat zehut) standing alone.
-  [/(?<![\w.:-])\d{9}(?![\w.:-])/g, "<id-number>"],
-  // Card-like digit runs.
-  [/(?<!\d)(?:\d[ -]?){13,19}(?!\d)/g, "<card>"],
+  // 9-digit Israeli ID numbers (teudat zehut), not part of a longer number, a decimal or a time.
+  [/(?<![\w.])\d{9}(?!\w|\.\d)/g, "<id-number>"],
 ];
 
-const SECRET_KEY = /pass(word)?|secret|token|authorization|cookie|api[-_]?key|session/i;
-const PERSONAL_KEY = /^(email|phone|mobile|id_?number|national_?id|tz|first_?name|last_?name|full_?name|address|birth_?date|dob)$/i;
+// Card numbers: 15 or 16 digits (spaces or dashes allowed) that pass the Luhn check, so epoch
+// milliseconds, order numbers and other long ids stay readable.
+const CARD = /(?<![\w.])\d(?:[ -]?\d){14,15}(?![\w.]\d)/g;
+function luhn(digits: string): boolean {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+// Key names are compared lowercased with `_`, `-` and `.` removed: home_address = homeAddress = home.address.
+const SECRET_KEY = /pass(word|wd)?|secret|token|authorization|auth(header)?$|cookie|apikey|session|credential|privatekey|signature/;
+const PERSONAL_KEY = /email|phone|mobile|idnumber|nationalid|^tz$|teudat|ssn|passport|firstname|lastname|fullname|customername|patientname|residentname|address|birthdate|dateofbirth|^dob$|^ip$|clientip|remoteaddr|remoteip|xforwardedfor|userip/;
+
+const normKey = (k: string) => k.toLowerCase().replace(/[_.-]/g, "");
+
+// `password=...`, `access_token: ...`, `Authorization: Token ...` inside plain text and logfmt lines.
+const SECRET_PAIR = /\b([\w.-]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api[_-]?key|session(?:id)?|credentials?))(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;]+)/gi;
 
 export function redactText(text: string): string {
-  let out = text;
+  let out = text.replace(SECRET_PAIR, "$1$2<secret>");
   for (const [re, repl] of RULES) out = out.replace(re, repl);
-  return out;
+  return out.replace(CARD, (m) => (luhn(m.replace(/\D/g, "")) ? "<card>" : m));
 }
 
 export function redactValue(key: string, v: unknown): unknown {
-  if (SECRET_KEY.test(key)) return "<secret>";
-  if (PERSONAL_KEY.test(key)) return "<personal>";
+  const k = normKey(key);
+  if (k && SECRET_KEY.test(k)) return "<secret>";
+  if (k && PERSONAL_KEY.test(k)) return "<personal>";
   if (typeof v === "string") return redactText(v);
+  // An ID or card number sent as a JSON number gets the same rules as text.
+  if (typeof v === "number" && Number.isInteger(v)) {
+    const red = redactText(String(v));
+    return red === String(v) ? v : red;
+  }
   if (Array.isArray(v)) return v.map((x) => redactValue("", x));
   if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redactValue(k, x)]));
   return v;
@@ -190,8 +225,16 @@ export interface RouteStat {
   latencies: number[];
 }
 
-function pick(fields: Record<string, unknown>, keys: string[]): unknown {
-  for (const [k, v] of Object.entries(fields)) if (keys.includes(k.toLowerCase())) return v;
+/** The first field named like `keys`, in the order of `keys` (status before code), optionally of one type. */
+function pick(fields: Record<string, unknown>, keys: string[], type?: "number" | "string"): unknown {
+  const byName = new Map(Object.entries(fields).map(([k, v]) => [k.toLowerCase(), v]));
+  for (const key of keys) {
+    const v = byName.get(key);
+    if (v === undefined) continue;
+    if (type === "number" && typeof v !== "number" && !(typeof v === "string" && /^\d{3}$/.test(v))) continue;
+    if (type === "string" && typeof v !== "string") continue;
+    return v;
+  }
   return undefined;
 }
 
@@ -207,48 +250,36 @@ export function normalizeRoute(path: string): string {
     .join("/");
 }
 
+export type LatencyUnit = "ns" | "us" | "ms" | "s";
+
 /**
- * Latency in milliseconds. Go's time.Duration in JSON is integer nanoseconds; keys ending in _ms are ms;
- * strings like "12.3ms" or "1.2s" are parsed; other plain numbers are taken as ms.
+ * Latency in milliseconds. A key ending in _ms, _us, _ns or _s says its unit. A bare key (latency,
+ * duration, elapsed) holding an integer is Go's time.Duration in nanoseconds; holding a fraction it
+ * is milliseconds. Strings like "12.3ms" or "1.5s" carry their own unit. `unit` overrides all of it.
  */
-export function latencyMs(key: string, v: unknown): number | undefined {
+export function latencyMs(key: string, v: unknown, unit?: LatencyUnit): number | undefined {
+  const factor = { ns: 1e-6, us: 1e-3, ms: 1, s: 1000 };
   if (typeof v === "string") {
     const m = /^([\d.]+)\s*(ns|µs|us|ms|s)$/.exec(v.trim());
-    if (!m) return undefined;
-    const n = Number(m[1]);
-    return { ns: n / 1e6, "µs": n / 1e3, us: n / 1e3, ms: n, s: n * 1000 }[m[2] as "ns"];
+    if (m) return Number(m[1]) * factor[(m[2] === "µs" ? "us" : m[2]) as LatencyUnit];
+    if (!/^[\d.]+$/.test(v.trim())) return undefined;
+    v = Number(v);
   }
   if (typeof v !== "number" || !Number.isFinite(v)) return undefined;
-  if (/_ms$/i.test(key)) return v;
-  if (/_s$|seconds/i.test(key)) return v * 1000;
-  if (Number.isInteger(v) && v >= 100_000) return v / 1e6; // integer nanoseconds (Go time.Duration)
-  return v;
-}
-
-/**
- * One unit per latency field for the whole sample: integer values with any above 1e5 mean Go's
- * time.Duration (nanoseconds), so a fast 80000ns request is 0.08ms, not 80 seconds.
- */
-function latencyUnits(lines: LogLine[]): Map<string, "ns" | "auto"> {
-  const seen = new Map<string, { ints: boolean; big: boolean }>();
-  for (const l of lines) {
-    for (const [k, v] of Object.entries(l.fields)) {
-      if (!LATENCY_KEYS.includes(k.toLowerCase()) || typeof v !== "number") continue;
-      const s = seen.get(k) ?? { ints: true, big: false };
-      if (!Number.isInteger(v)) s.ints = false;
-      if (v > 1e5) s.big = true;
-      seen.set(k, s);
-    }
+  if (unit) return v * factor[unit];
+  const suffix = /_(ns|us|ms|s)$|(seconds|millis|micros|nanos)$/i.exec(key);
+  if (suffix) {
+    const u = (suffix[1] ?? { seconds: "s", millis: "ms", micros: "us", nanos: "ns" }[suffix[2].toLowerCase() as "seconds"]) as LatencyUnit;
+    return v * factor[u];
   }
-  return new Map([...seen].map(([k, s]) => [k, s.ints && s.big && !/_ms$|_s$|seconds/i.test(k) ? "ns" : "auto"]));
+  return Number.isInteger(v) ? v * factor.ns : v;
 }
 
-export function routeStats(lines: LogLine[]): RouteStat[] {
+export function routeStats(lines: LogLine[], unit?: LatencyUnit): RouteStat[] {
   const map = new Map<string, RouteStat>();
-  const units = latencyUnits(lines);
   for (const l of lines) {
-    const path = pick(l.fields, PATH_KEYS);
-    const status = Number(pick(l.fields, STATUS_KEYS));
+    const path = pick(l.fields, PATH_KEYS, "string");
+    const status = Number(pick(l.fields, STATUS_KEYS, "number"));
     if (typeof path !== "string" || !Number.isFinite(status) || status < 100 || status > 599) continue;
     const method = pick(l.fields, METHOD_KEYS);
     const route = `${typeof method === "string" ? `${method.toUpperCase()} ` : ""}${normalizeRoute(path)}`;
@@ -261,8 +292,7 @@ export function routeStats(lines: LogLine[]): RouteStat[] {
     if (status >= 500) s.s5xx += 1;
     else if (status >= 400) s.s4xx += 1;
     const latKey = Object.keys(l.fields).find((k) => LATENCY_KEYS.includes(k.toLowerCase()));
-    const raw = latKey ? l.fields[latKey] : undefined;
-    const ms = latKey === undefined ? undefined : units.get(latKey) === "ns" && typeof raw === "number" ? raw / 1e6 : latencyMs(latKey, raw);
+    const ms = latKey === undefined ? undefined : latencyMs(latKey, l.fields[latKey], unit);
     if (ms !== undefined) s.latencies.push(ms);
   }
   return [...map.values()];
@@ -282,6 +312,9 @@ export function parseTime(v: string, now = Date.now()): number | undefined {
   const rel = /^(\d+)\s*(s|m|h|d)$/.exec(v.trim());
   if (rel) return now - Number(rel[1]) * { s: 1e3, m: 6e4, h: 3.6e6, d: 8.64e7 }[rel[2] as "s"];
   if (/^\d{13}$/.test(v)) return Number(v);
-  const t = Date.parse(v);
+  // Only real dates: Date.parse("5") or Date.parse("2024") would silently mean years ago.
+  const iso = v.trim();
+  if (!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(iso)) return undefined;
+  const t = Date.parse(iso.replace(" ", "T"));
   return Number.isNaN(t) ? undefined : t;
 }

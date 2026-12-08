@@ -126,7 +126,7 @@ function isValidUnquotedKey(key) {
 function isIdentifierSegment(key) {
   return /^[A-Z_]\w*$/i.test(key);
 }
-function isSafeUnquoted(value, delimiter3 = DEFAULT_DELIMITER) {
+function isSafeUnquoted(value, delimiter2 = DEFAULT_DELIMITER) {
   if (!value) return false;
   if (value !== value.trim()) return false;
   if (isBooleanOrNullLiteral(value) || isNumericLike(value)) return false;
@@ -134,7 +134,7 @@ function isSafeUnquoted(value, delimiter3 = DEFAULT_DELIMITER) {
   if (value.includes('"') || value.includes("\\")) return false;
   if (/[[\]{}]/.test(value)) return false;
   if (/[\u0000-\u001F]/.test(value)) return false;
-  if (value.includes(delimiter3)) return false;
+  if (value.includes(delimiter2)) return false;
   if (value.startsWith("-")) return false;
   return true;
 }
@@ -184,33 +184,33 @@ function collectSingleKeyChain(startKey, startValue, maxDepth) {
 function buildFoldedKey(segments) {
   return segments.join(".");
 }
-function encodePrimitive(value, delimiter3) {
+function encodePrimitive(value, delimiter2) {
   if (value === null) return NULL_LITERAL;
   if (typeof value === "boolean") return String(value);
   if (typeof value === "number") return String(value);
-  return encodeStringLiteral(value, delimiter3);
+  return encodeStringLiteral(value, delimiter2);
 }
-function encodeStringLiteral(value, delimiter3 = DEFAULT_DELIMITER) {
-  if (isSafeUnquoted(value, delimiter3)) return value;
+function encodeStringLiteral(value, delimiter2 = DEFAULT_DELIMITER) {
+  if (isSafeUnquoted(value, delimiter2)) return value;
   return `"${escapeString(value)}"`;
 }
 function encodeKey(key) {
   if (isValidUnquotedKey(key)) return key;
   return `"${escapeString(key)}"`;
 }
-function encodeAndJoinPrimitives(values, delimiter3 = DEFAULT_DELIMITER) {
-  return values.map((v) => encodePrimitive(v, delimiter3)).join(delimiter3);
+function encodeAndJoinPrimitives(values, delimiter2 = DEFAULT_DELIMITER) {
+  return values.map((v) => encodePrimitive(v, delimiter2)).join(delimiter2);
 }
 function formatHeader(length, options) {
   const key = options?.key;
   const fields = options?.fields;
-  const delimiter3 = options?.delimiter ?? ",";
+  const delimiter2 = options?.delimiter ?? ",";
   let header = "";
   if (key != null) header += encodeKey(key);
-  header += `[${length}${delimiter3 !== DEFAULT_DELIMITER ? delimiter3 : ""}]`;
+  header += `[${length}${delimiter2 !== DEFAULT_DELIMITER ? delimiter2 : ""}]`;
   if (fields) {
     const quotedFields = fields.map((f) => encodeKey(f));
-    header += `{${quotedFields.join(delimiter3)}}`;
+    header += `{${quotedFields.join(delimiter2)}}`;
   }
   header += ":";
   return header;
@@ -300,12 +300,12 @@ function* encodeArrayOfArraysAsListItemsLines(prefix, values, depth, options) {
     yield indentedListItem(depth + 1, arrayLine, options.indent);
   }
 }
-function encodeInlineArrayLine(values, delimiter3, prefix) {
+function encodeInlineArrayLine(values, delimiter2, prefix) {
   const header = formatHeader(values.length, {
     key: prefix,
-    delimiter: delimiter3
+    delimiter: delimiter2
   });
-  const joinedValue = encodeAndJoinPrimitives(values, delimiter3);
+  const joinedValue = encodeAndJoinPrimitives(values, delimiter2);
   if (values.length === 0) return header;
   return `${header} ${joinedValue}`;
 }
@@ -862,7 +862,7 @@ async function defaultRunInstall(plan, stdout, context) {
   }
   stdout.write(`running: ${plan.command}
 `);
-  return new Promise((resolve2) => {
+  return new Promise((resolve) => {
     const [command, ...args] = argv;
     const child = spawn(packageManagerExecutable(command, context.platform), args, {
       stdio: ["ignore", "pipe", "pipe"],
@@ -875,10 +875,10 @@ async function defaultRunInstall(plan, stdout, context) {
       process.stderr.write(chunk);
     });
     child.on("error", (error) => {
-      resolve2({ ok: false, message: error.message });
+      resolve({ ok: false, message: error.message });
     });
     child.on("close", (code) => {
-      resolve2(code === 0 ? { ok: true } : { ok: false, message: `${plan.command} exited with code ${code}` });
+      resolve(code === 0 ? { ok: true } : { ok: false, message: `${plan.command} exited with code ${code}` });
     });
   });
 }
@@ -1223,522 +1223,8 @@ var init_cli = __esm({
 });
 
 // node_modules/axi-sdk-js/dist/hooks.js
-import { existsSync as existsSync2, mkdirSync, readFileSync as readFileSync2, realpathSync as realpathSync2, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir as homedir2 } from "node:os";
-import { basename as basename3, delimiter, dirname as dirname2, join as join2, resolve } from "node:path";
-function isManagedHook(hook, marker) {
-  return typeof hook?.command === "string" && hook.command.includes(marker);
-}
-function computeSessionStartHookUpdate(settings, spec) {
-  const updated = structuredClone(settings);
-  let changed = false;
-  if (!updated.hooks) {
-    updated.hooks = {};
-    changed = true;
-  }
-  if (Array.isArray(updated.hooks.session_start)) {
-    const legacyHooks = updated.hooks.session_start.filter((hook) => !isManagedHook(hook, spec.marker));
-    if (legacyHooks.length !== updated.hooks.session_start.length) {
-      changed = true;
-      if (legacyHooks.length === 0) {
-        delete updated.hooks.session_start;
-      } else {
-        updated.hooks.session_start = legacyHooks;
-      }
-    }
-  }
-  if (!Array.isArray(updated.hooks.SessionStart)) {
-    updated.hooks.SessionStart = [];
-    changed = true;
-  }
-  const timeout = spec.timeoutSeconds ?? 10;
-  let found = false;
-  updated.hooks.SessionStart = updated.hooks.SessionStart.filter((group) => {
-    if (!Array.isArray(group.hooks)) {
-      return true;
-    }
-    const before = group.hooks.length;
-    group.hooks = group.hooks.filter((hook) => {
-      if (!isManagedHook(hook, spec.marker)) {
-        return true;
-      }
-      if (found) {
-        return false;
-      }
-      found = true;
-      if (hook.command !== spec.command || hook.type !== "command" || hook.timeout !== timeout) {
-        hook.command = spec.command;
-        hook.type = "command";
-        hook.timeout = timeout;
-        changed = true;
-      }
-      return true;
-    });
-    if (group.hooks.length === before) {
-      return true;
-    }
-    changed = true;
-    return group.hooks.length > 0;
-  });
-  if (found) {
-    return changed ? [updated, true] : [settings, false];
-  }
-  updated.hooks.SessionStart.push({
-    matcher: "",
-    hooks: [
-      {
-        type: "command",
-        command: spec.command,
-        timeout
-      }
-    ]
-  });
-  return [updated, true];
-}
-function computeCodexConfigUpdate(content) {
-  const newline = content.includes("\r\n") ? "\r\n" : "\n";
-  const normalized = content.length === 0 ? "" : content;
-  if (normalized.trim().length === 0) {
-    return [`[features]${newline}hooks = true${newline}`, true];
-  }
-  const lines = normalized.split(/\r?\n/);
-  const updated = [...lines];
-  let inFeatures = false;
-  let sawFeatures = false;
-  for (let index = 0; index < updated.length; index++) {
-    const line = updated[index];
-    const section = line.match(/^\s*(\[{1,2})([^\]]+)(\]{1,2})\s*(?:#.*)?$/);
-    if (section) {
-      const isTableHeader = section[1] === "[" && section[3] === "]" || section[1] === "[[" && section[3] === "]]";
-      if (!isTableHeader) {
-        continue;
-      }
-      const sectionName = section[2].trim();
-      if (inFeatures) {
-        updated.splice(index, 0, "hooks = true");
-        return [updated.join(newline), true];
-      }
-      inFeatures = sectionName === "features";
-      sawFeatures ||= inFeatures;
-      continue;
-    }
-    if (!inFeatures) {
-      continue;
-    }
-    const flag = line.match(/^\s*hooks\s*=\s*(true|false)\s*(?:#.*)?$/);
-    if (!flag) {
-      continue;
-    }
-    if (flag[1] === "true") {
-      return [content, false];
-    }
-    updated[index] = line.replace(/false/, "true");
-    return [updated.join(newline), true];
-  }
-  if (sawFeatures) {
-    const suffix = normalized.endsWith(newline) ? "" : newline;
-    return [`${normalized}${suffix}hooks = true${newline}`, true];
-  }
-  const separator = normalized.endsWith(newline) ? newline : `${newline}${newline}`;
-  return [
-    `${normalized}${separator}[features]${newline}hooks = true${newline}`,
-    true
-  ];
-}
-function openCodePluginId(marker) {
-  return `axi-${marker.replace(/[^A-Za-z0-9._-]+/g, "_")}`;
-}
-function buildOpenCodeAmbientPluginSource(marker, command, timeoutSeconds) {
-  const managedMarker = `${OPENCODE_PLUGIN_MANAGED_PREFIX} ${marker}`;
-  return `// ${managedMarker}
-// This file is generated by axi-sdk-js. It is safe to edit only if you remove the managed marker above.
-import { spawn } from "node:child_process";
-
-const command = ${JSON.stringify(command)};
-const marker = ${JSON.stringify(marker)};
-const ambientHeader = ${JSON.stringify(`## AXI ambient context: ${marker}`)};
-const timeoutMs = ${JSON.stringify(timeoutSeconds * 1e3)};
-
-function runAxiHomeView(cwd) {
-  return new Promise((resolve) => {
-    const child = spawn(command, [], {
-      cwd: directoryOrFallback(cwd),
-      env: process.env,
-      shell: false,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-
-    let stdout = "";
-    let stderr = "";
-    let settled = false;
-
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      child.kill("SIGTERM");
-      resolve("error: " + marker + " ambient context timed out after " + timeoutMs + "ms");
-    }, timeoutMs);
-
-    child.stdout?.setEncoding("utf-8");
-    child.stderr?.setEncoding("utf-8");
-    child.stdout?.on("data", (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr?.on("data", (chunk) => {
-      stderr += chunk;
-    });
-    child.on("error", (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve("error: " + marker + " ambient context failed: " + error.message);
-    });
-    child.on("close", (code) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (code === 0) {
-        resolve(stdout.trim());
-        return;
-      }
-      const message = (stderr || stdout || marker + " exited with code " + code).trim();
-      resolve("error: " + marker + " ambient context failed: " + message);
-    });
-  });
-}
-
-function directoryOrFallback(directory) {
-  return typeof directory === "string" && directory.length > 0
-    ? directory
-    : process.cwd();
-}
-
-// Returns the session's ambient context text, running the AXI home view once per session.
-function ambientContextFor(directory) {
-  const sessionCache = new Map();
-
-  return async (sessionID) => {
-    const key = sessionID ?? "__global__";
-    let homeView = sessionCache.get(key);
-    if (homeView === undefined) {
-      homeView = await runAxiHomeView(directory);
-      sessionCache.set(key, homeView);
-    }
-    return homeView.length === 0 ? "" : ambientHeader + "\\n" + homeView;
-  };
-}
-
-export default {
-  id: ${JSON.stringify(openCodePluginId(marker))},
-  // OpenCode 2 entrypoint.
-  async setup(ctx) {
-    const ambientContext = ambientContextFor(ctx.location.directory);
-    await ctx.session.hook("context", async (event) => {
-      const text = await ambientContext(event.sessionID);
-      if (text) event.system.push({ type: "text", text });
-    });
-  },
-  // OpenCode 1 entrypoint.
-  async server({ directory }) {
-    const ambientContext = ambientContextFor(directory);
-    return {
-      "experimental.chat.system.transform": async (input, output) => {
-        const text = await ambientContext(input.sessionID);
-        if (text) output.system.push(text);
-      },
-    };
-  },
-};
-`;
-}
-function openCodePluginFileName(marker) {
-  return `${openCodePluginId(marker)}.js`;
-}
-function openCodePluginDir(scope, home2, root) {
-  return scope === "project" ? join2(root, ".opencode", "plugins") : join2(home2, ".config", "opencode", "plugins");
-}
-function resolveHookScopeTargets(marker, options) {
-  const home2 = options.homeDir ?? homedir2();
-  const scope = options.scope ?? "user";
-  const root = scope === "project" ? resolve(options.projectDir ?? process.cwd()) : home2;
-  return {
-    scope,
-    home: home2,
-    root,
-    claudeSettingsPath: join2(root, ".claude", "settings.json"),
-    codexHooksPath: join2(root, ".codex", "hooks.json"),
-    codexConfigPath: join2(home2, ".codex", "config.toml"),
-    openCodePluginPath: join2(openCodePluginDir(scope, home2, root), openCodePluginFileName(marker))
-  };
-}
-function installOpenCodeAmbientPlugin(pluginPath, marker, command, timeoutSeconds, onError) {
-  const managedMarker = `${OPENCODE_PLUGIN_MANAGED_PREFIX} ${marker}`;
-  const next = buildOpenCodeAmbientPluginSource(marker, command, timeoutSeconds);
-  try {
-    mkdirSync(dirname2(pluginPath), { recursive: true });
-    const current = existsSync2(pluginPath) ? readFileSync2(pluginPath, "utf-8") : void 0;
-    if (current !== void 0 && !current.includes(managedMarker)) {
-      onError?.(`${pluginPath}: refusing to overwrite unmanaged OpenCode plugin`);
-      return;
-    }
-    if (current !== next) {
-      writeFileSync(pluginPath, next, "utf-8");
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    onError?.(`${pluginPath}: ${message}`);
-  }
-}
-function resolvePortableHookCommand(execPath, binaryNames, marker, context) {
-  if (binaryNames.length === 0) {
-    return execPath;
-  }
-  const resolvedExec = context.resolveRealPath(execPath);
-  if (!resolvedExec) {
-    return execPath;
-  }
-  for (const name of binaryNames) {
-    if (!name.includes(marker)) {
-      continue;
-    }
-    for (const dir of context.pathEntries) {
-      if (!dir)
-        continue;
-      for (const ext of context.pathExtensions) {
-        const candidate = join2(dir, `${name}${ext}`);
-        const resolvedCandidate = context.resolveRealPath(candidate);
-        if (resolvedCandidate && resolvedCandidate === resolvedExec) {
-          return name;
-        }
-        const shimTarget = context.resolveShimTarget?.(candidate);
-        if (shimTarget && shimTarget === resolvedExec) {
-          return name;
-        }
-      }
-    }
-  }
-  return execPath;
-}
-function extractNpmShimScriptPath(content) {
-  for (const pattern of NPM_SHIM_SCRIPT_PATTERNS) {
-    const match = content.match(pattern);
-    if (match?.[1]) {
-      return match[1];
-    }
-  }
-  return void 0;
-}
-function buildDefaultPortableCommandContext() {
-  const rawPath = process.env.PATH ?? process.env.Path ?? "";
-  const pathEntries = rawPath.split(delimiter).filter(Boolean);
-  const pathExtensions = process.platform === "win32" ? (
-    // Git Bash resolves the extensionless shim, which PATHEXT omits.
-    ["", ...(process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";")]
-  ) : [""];
-  return {
-    pathEntries,
-    pathExtensions,
-    resolveRealPath: (absolutePath) => {
-      try {
-        const stat = statSync(absolutePath);
-        if (!stat.isFile()) {
-          return void 0;
-        }
-        return realpathSync2(absolutePath);
-      } catch {
-        return void 0;
-      }
-    },
-    resolveShimTarget: (shimPath) => {
-      try {
-        const relative = extractNpmShimScriptPath(readFileSync2(shimPath, "utf-8"));
-        if (!relative) {
-          return void 0;
-        }
-        return realpathSync2(resolve(dirname2(shimPath), relative));
-      } catch {
-        return void 0;
-      }
-    }
-  };
-}
-function shouldInstallHooksForNodeAxiExecPath(execPath, policy) {
-  const normalized = resolve(execPath).replaceAll("\\", "/");
-  if (!normalized.includes(policy.marker) || normalized.endsWith(".ts")) {
-    return false;
-  }
-  const fileName = basename3(normalized);
-  if (policy.binaryNames?.includes(fileName)) {
-    return true;
-  }
-  return policy.distEntrypoints?.some((entrypoint) => normalized.endsWith(entrypoint.replaceAll("\\", "/"))) ?? false;
-}
-function inferHookOptions(execPath) {
-  if (!execPath) {
-    return void 0;
-  }
-  const normalized = execPath.replaceAll("\\", "/");
-  const match = normalized.match(/(?:^|\/)dist\/bin\/([^/]+)\.js$/);
-  if (match?.[1]) {
-    const marker = match[1];
-    return {
-      execPath,
-      marker,
-      binaryNames: [marker],
-      distEntrypoints: [`dist/bin/${marker}.js`]
-    };
-  }
-  const fileName = normalized.split("/").pop() ?? "";
-  if (!fileName || fileName.includes(".") || fileName === "node") {
-    return void 0;
-  }
-  return {
-    execPath,
-    marker: fileName,
-    binaryNames: [fileName],
-    distEntrypoints: [`dist/bin/${fileName}.js`]
-  };
-}
-function buildInferredHookInstallPolicy(marker, options, inferred) {
-  const binaryNames = options.binaryNames ?? inferred.binaryNames;
-  const distEntrypoints = options.distEntrypoints ?? inferred.distEntrypoints;
-  return (execPath) => shouldInstallHooksForNodeAxiExecPath(execPath, {
-    marker,
-    binaryNames,
-    distEntrypoints
-  });
-}
-function installSessionStartHooks(options = {}) {
-  const inferred = inferHookOptions(options.execPath ?? process.argv[1]);
-  const marker = options.marker ?? inferred?.marker;
-  if (!marker) {
-    return;
-  }
-  const execPath = resolve(options.execPath ?? inferred?.execPath ?? process.argv[1] ?? "");
-  if (!execPath) {
-    return;
-  }
-  const defaultPolicyOptions = inferred ?? {
-    execPath,
-    marker,
-    binaryNames: [marker],
-    distEntrypoints: [`dist/bin/${marker}.js`]
-  };
-  const shouldInstall = options.shouldInstall ?? buildInferredHookInstallPolicy(marker, options, defaultPolicyOptions);
-  if (shouldInstall && !shouldInstall(execPath)) {
-    return;
-  }
-  const binaryNames = options.binaryNames ?? inferred?.binaryNames ?? [];
-  const command = resolvePortableHookCommand(execPath, binaryNames, marker, buildDefaultPortableCommandContext());
-  const targets = resolveHookScopeTargets(marker, options);
-  const jsonTargets = [targets.claudeSettingsPath, targets.codexHooksPath];
-  const codexConfigPath = targets.codexConfigPath;
-  installOpenCodeAmbientPlugin(targets.openCodePluginPath, marker, command, options.timeoutSeconds ?? 10, options.onError);
-  for (const target of jsonTargets) {
-    try {
-      mkdirSync(dirname2(target), { recursive: true });
-      const current = existsSync2(target) ? JSON.parse(readFileSync2(target, "utf-8")) : {};
-      const [updated, changed] = computeSessionStartHookUpdate(current, {
-        marker,
-        command,
-        timeoutSeconds: options.timeoutSeconds
-      });
-      if (changed) {
-        writeFileSync(target, `${JSON.stringify(updated, null, 2)}
-`, "utf-8");
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      options.onError?.(`${target}: ${message}`);
-    }
-  }
-  try {
-    mkdirSync(dirname2(codexConfigPath), { recursive: true });
-    const current = existsSync2(codexConfigPath) ? readFileSync2(codexConfigPath, "utf-8") : "";
-    const [updated, changed] = computeCodexConfigUpdate(current);
-    if (changed) {
-      writeFileSync(codexConfigPath, updated, "utf-8");
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    options.onError?.(`${codexConfigPath}: ${message}`);
-  }
-}
-function resolveStatusMarker(options, callerName) {
-  const inferred = inferHookOptions(options.execPath ?? process.argv[1]);
-  const marker = options.marker ?? inferred?.marker;
-  if (!marker) {
-    throw new Error(`${callerName}: unable to infer a hook marker from the current process; pass { marker } explicitly`);
-  }
-  return marker;
-}
-function hasManagedJsonHookEntry(path, marker) {
-  if (!existsSync2(path)) {
-    return false;
-  }
-  try {
-    const settings = JSON.parse(readFileSync2(path, "utf-8"));
-    const groups2 = settings.hooks?.SessionStart ?? [];
-    const inGroups = groups2.some((group) => (group.hooks ?? []).some((hook) => isManagedHook(hook, marker)));
-    const legacy = settings.hooks?.session_start ?? [];
-    return inGroups || legacy.some((hook) => isManagedHook(hook, marker));
-  } catch {
-    return false;
-  }
-}
-function hasManagedOpenCodePlugin(path, marker) {
-  if (!existsSync2(path)) {
-    return false;
-  }
-  try {
-    return readFileSync2(path, "utf-8").includes(`${OPENCODE_PLUGIN_MANAGED_PREFIX} ${marker}`);
-  } catch {
-    return false;
-  }
-}
-function isCodexHooksFeatureEnabled(path) {
-  if (!existsSync2(path)) {
-    return false;
-  }
-  try {
-    const [, changed] = computeCodexConfigUpdate(readFileSync2(path, "utf-8"));
-    return !changed;
-  } catch {
-    return false;
-  }
-}
-function sessionStartHookStatus(options = {}) {
-  const marker = resolveStatusMarker(options, "sessionStartHookStatus");
-  const targets = resolveHookScopeTargets(marker, options);
-  return {
-    marker,
-    scope: targets.scope,
-    claude: {
-      installed: hasManagedJsonHookEntry(targets.claudeSettingsPath, marker),
-      path: targets.claudeSettingsPath
-    },
-    codex: {
-      installed: hasManagedJsonHookEntry(targets.codexHooksPath, marker),
-      path: targets.codexHooksPath,
-      userFeatureEnabled: isCodexHooksFeatureEnabled(targets.codexConfigPath),
-      userFeaturePath: targets.codexConfigPath
-    },
-    opencode: {
-      installed: hasManagedOpenCodePlugin(targets.openCodePluginPath, marker),
-      path: targets.openCodePluginPath
-    }
-  };
-}
-var OPENCODE_PLUGIN_MANAGED_PREFIX, NPM_SHIM_SCRIPT_PATTERNS;
 var init_hooks = __esm({
   "node_modules/axi-sdk-js/dist/hooks.js"() {
-    OPENCODE_PLUGIN_MANAGED_PREFIX = "axi-sdk-js managed opencode plugin:";
-    NPM_SHIM_SCRIPT_PATTERNS = [
-      // Git Bash / POSIX shim: exec node "$basedir/node_modules/<pkg>/.../cli.js"
-      /"\$basedir\/([^"]+\.[cm]?js)"/,
-      // Windows .cmd shim: "%dp0%\node_modules\<pkg>\...\cli.js"
-      /%~?dp0%?[\\/]([^"\r\n]+\.[cm]?js)/i
-    ];
   }
 });
 
@@ -1854,7 +1340,8 @@ function parseEvent(e, redact = true) {
   }
   return { time, source, level: normalizeLevel(level), msg: redact ? redactText(msg) : msg, fields };
 }
-function tryJson(s) {
+function tryJson(raw) {
+  const s = raw.trim();
   if (!s.startsWith("{")) return s;
   try {
     return JSON.parse(s);
@@ -1866,8 +1353,16 @@ function isObject(v) {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 function shortStream(stream) {
-  const first = stream.split(/[_/]/).find(Boolean) ?? stream;
-  return first.length > 60 ? `${first.slice(0, 57)}...` : first;
+  let name;
+  if (/^\d{4}\/\d{2}\/\d{2}\//.test(stream)) {
+    name = stream.split("]").pop() || stream;
+  } else if (stream.startsWith("ecs/") || stream.split("/").length === 3) {
+    const [, container, task] = stream.split("/");
+    name = `${container}/${(task ?? "").slice(0, 8)}`;
+  } else {
+    name = stream.split(/[_/]/).find(Boolean) ?? stream;
+  }
+  return name.length > 60 ? `${name.slice(0, 57)}...` : name;
 }
 function normalizeLevel(l) {
   if (/^(WARN|WARNING)$/.test(l)) return "WARN";
@@ -1875,21 +1370,36 @@ function normalizeLevel(l) {
   return l;
 }
 function guessLevel(text) {
-  if (/\b(ERROR|FATAL|PANIC|Exception)\b|\bpanic:|\bTraceback\b/.test(text)) return "ERROR";
+  if (/\b(ERROR|FATAL|PANIC|Exception)\b|\bpanic:|\bTraceback\b/.test(text) || /\blevel=(error|err|fatal|critical)\b/i.test(text)) return "ERROR";
+  if (/\blevel=warn(ing)?\b/i.test(text)) return "WARN";
   if (/\bWARN(ING)?\b/.test(text)) return "WARN";
   return "";
 }
+function luhn(digits) {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
 function redactText(text) {
-  let out = text;
+  let out = text.replace(SECRET_PAIR, "$1$2<secret>");
   for (const [re, repl] of RULES) out = out.replace(re, repl);
-  return out;
+  return out.replace(CARD, (m) => luhn(m.replace(/\D/g, "")) ? "<card>" : m);
 }
 function redactValue(key, v) {
-  if (SECRET_KEY.test(key)) return "<secret>";
-  if (PERSONAL_KEY.test(key)) return "<personal>";
+  const k = normKey(key);
+  if (k && SECRET_KEY.test(k)) return "<secret>";
+  if (k && PERSONAL_KEY.test(k)) return "<personal>";
   if (typeof v === "string") return redactText(v);
+  if (typeof v === "number" && Number.isInteger(v)) {
+    const red = redactText(String(v));
+    return red === String(v) ? v : red;
+  }
   if (Array.isArray(v)) return v.map((x) => redactValue("", x));
-  if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redactValue(k, x)]));
+  if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k2, x]) => [k2, redactValue(k2, x)]));
   return v;
 }
 function fieldsText(fields, limit = 240) {
@@ -1921,8 +1431,15 @@ function groupErrors(lines) {
   }
   return [...map.values()].sort((a, b) => b.count - a.count || b.last - a.last);
 }
-function pick(fields, keys) {
-  for (const [k, v] of Object.entries(fields)) if (keys.includes(k.toLowerCase())) return v;
+function pick(fields, keys, type) {
+  const byName = new Map(Object.entries(fields).map(([k, v]) => [k.toLowerCase(), v]));
+  for (const key of keys) {
+    const v = byName.get(key);
+    if (v === void 0) continue;
+    if (type === "number" && typeof v !== "number" && !(typeof v === "string" && /^\d{3}$/.test(v))) continue;
+    if (type === "string" && typeof v !== "string") continue;
+    return v;
+  }
   return void 0;
 }
 function normalizeRoute(path) {
@@ -1930,38 +1447,28 @@ function normalizeRoute(path) {
     (seg) => /^\d+$/.test(seg) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(seg) || /^[0-9a-f]{16,}$/i.test(seg) || /^[A-Z]{1,4}\d{6,}$/.test(seg) ? ":id" : seg
   ).join("/");
 }
-function latencyMs(key, v) {
+function latencyMs(key, v, unit) {
+  const factor = { ns: 1e-6, us: 1e-3, ms: 1, s: 1e3 };
   if (typeof v === "string") {
     const m = /^([\d.]+)\s*(ns|µs|us|ms|s)$/.exec(v.trim());
-    if (!m) return void 0;
-    const n = Number(m[1]);
-    return { ns: n / 1e6, "\xB5s": n / 1e3, us: n / 1e3, ms: n, s: n * 1e3 }[m[2]];
+    if (m) return Number(m[1]) * factor[m[2] === "\xB5s" ? "us" : m[2]];
+    if (!/^[\d.]+$/.test(v.trim())) return void 0;
+    v = Number(v);
   }
   if (typeof v !== "number" || !Number.isFinite(v)) return void 0;
-  if (/_ms$/i.test(key)) return v;
-  if (/_s$|seconds/i.test(key)) return v * 1e3;
-  if (Number.isInteger(v) && v >= 1e5) return v / 1e6;
-  return v;
-}
-function latencyUnits(lines) {
-  const seen = /* @__PURE__ */ new Map();
-  for (const l of lines) {
-    for (const [k, v] of Object.entries(l.fields)) {
-      if (!LATENCY_KEYS.includes(k.toLowerCase()) || typeof v !== "number") continue;
-      const s = seen.get(k) ?? { ints: true, big: false };
-      if (!Number.isInteger(v)) s.ints = false;
-      if (v > 1e5) s.big = true;
-      seen.set(k, s);
-    }
+  if (unit) return v * factor[unit];
+  const suffix = /_(ns|us|ms|s)$|(seconds|millis|micros|nanos)$/i.exec(key);
+  if (suffix) {
+    const u = suffix[1] ?? { seconds: "s", millis: "ms", micros: "us", nanos: "ns" }[suffix[2].toLowerCase()];
+    return v * factor[u];
   }
-  return new Map([...seen].map(([k, s]) => [k, s.ints && s.big && !/_ms$|_s$|seconds/i.test(k) ? "ns" : "auto"]));
+  return Number.isInteger(v) ? v * factor.ns : v;
 }
-function routeStats(lines) {
+function routeStats(lines, unit) {
   const map = /* @__PURE__ */ new Map();
-  const units = latencyUnits(lines);
   for (const l of lines) {
-    const path = pick(l.fields, PATH_KEYS);
-    const status = Number(pick(l.fields, STATUS_KEYS));
+    const path = pick(l.fields, PATH_KEYS, "string");
+    const status = Number(pick(l.fields, STATUS_KEYS, "number"));
     if (typeof path !== "string" || !Number.isFinite(status) || status < 100 || status > 599) continue;
     const method = pick(l.fields, METHOD_KEYS);
     const route = `${typeof method === "string" ? `${method.toUpperCase()} ` : ""}${normalizeRoute(path)}`;
@@ -1974,8 +1481,7 @@ function routeStats(lines) {
     if (status >= 500) s.s5xx += 1;
     else if (status >= 400) s.s4xx += 1;
     const latKey = Object.keys(l.fields).find((k) => LATENCY_KEYS.includes(k.toLowerCase()));
-    const raw = latKey ? l.fields[latKey] : void 0;
-    const ms = latKey === void 0 ? void 0 : units.get(latKey) === "ns" && typeof raw === "number" ? raw / 1e6 : latencyMs(latKey, raw);
+    const ms = latKey === void 0 ? void 0 : latencyMs(latKey, l.fields[latKey], unit);
     if (ms !== void 0) s.latencies.push(ms);
   }
   return [...map.values()];
@@ -1989,10 +1495,12 @@ function parseTime(v, now = Date.now()) {
   const rel = /^(\d+)\s*(s|m|h|d)$/.exec(v.trim());
   if (rel) return now - Number(rel[1]) * { s: 1e3, m: 6e4, h: 36e5, d: 864e5 }[rel[2]];
   if (/^\d{13}$/.test(v)) return Number(v);
-  const t = Date.parse(v);
+  const iso = v.trim();
+  if (!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(iso)) return void 0;
+  const t = Date.parse(iso.replace(" ", "T"));
   return Number.isNaN(t) ? void 0 : t;
 }
-var LEVEL_KEYS, MSG_KEYS, TIME_KEYS, RULES, SECRET_KEY, PERSONAL_KEY, PATH_KEYS, STATUS_KEYS, METHOD_KEYS, LATENCY_KEYS;
+var LEVEL_KEYS, MSG_KEYS, TIME_KEYS, RULES, CARD, SECRET_KEY, PERSONAL_KEY, normKey, SECRET_PAIR, PATH_KEYS, STATUS_KEYS, METHOD_KEYS, LATENCY_KEYS;
 var init_logs = __esm({
   "src/logs.ts"() {
     "use strict";
@@ -2005,13 +1513,14 @@ var init_logs = __esm({
       [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "<email>"],
       // Israeli mobile and landline numbers, local or +972 form.
       [/(?<![\d-])(?:\+972[-\s]?|0)(?:[23489]|5\d|7\d)[-\s]?\d{3}[-\s]?\d{4}(?![\d-])/g, "<phone>"],
-      // 9-digit Israeli ID numbers (teudat zehut) standing alone.
-      [/(?<![\w.:-])\d{9}(?![\w.:-])/g, "<id-number>"],
-      // Card-like digit runs.
-      [/(?<!\d)(?:\d[ -]?){13,19}(?!\d)/g, "<card>"]
+      // 9-digit Israeli ID numbers (teudat zehut), not part of a longer number, a decimal or a time.
+      [/(?<![\w.])\d{9}(?!\w|\.\d)/g, "<id-number>"]
     ];
-    SECRET_KEY = /pass(word)?|secret|token|authorization|cookie|api[-_]?key|session/i;
-    PERSONAL_KEY = /^(email|phone|mobile|id_?number|national_?id|tz|first_?name|last_?name|full_?name|address|birth_?date|dob)$/i;
+    CARD = /(?<![\w.])\d(?:[ -]?\d){14,15}(?![\w.]\d)/g;
+    SECRET_KEY = /pass(word|wd)?|secret|token|authorization|auth(header)?$|cookie|apikey|session|credential|privatekey|signature/;
+    PERSONAL_KEY = /email|phone|mobile|idnumber|nationalid|^tz$|teudat|ssn|passport|firstname|lastname|fullname|customername|patientname|residentname|address|birthdate|dateofbirth|^dob$|^ip$|clientip|remoteaddr|remoteip|xforwardedfor|userip/;
+    normKey = (k) => k.toLowerCase().replace(/[_.-]/g, "");
+    SECRET_PAIR = /\b([\w.-]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api[_-]?key|session(?:id)?|credentials?))(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;]+)/gi;
     PATH_KEYS = ["path", "route", "uri", "url", "endpoint"];
     STATUS_KEYS = ["status", "status_code", "statuscode", "code", "http_status"];
     METHOD_KEYS = ["method", "http_method", "verb"];
@@ -2039,21 +1548,21 @@ var init_util = __esm({
 
 // src/commands.ts
 import { spawn as spawn2 } from "node:child_process";
-import { realpathSync as realpathSync3 } from "node:fs";
-import { delimiter as delimiter2, join as join3 } from "node:path";
+import { realpathSync as realpathSync2 } from "node:fs";
+import { delimiter, join as join2 } from "node:path";
 function cmd() {
   if (cached) return cached;
   const self = process.argv[1] ? safeRealpath(process.argv[1]) : void 0;
   cached = BIN;
   if (self) {
-    const onPath = (process.env.PATH ?? "").split(delimiter2).some((d) => d && safeRealpath(join3(d, BIN)) === self);
+    const onPath = (process.env.PATH ?? "").split(delimiter).some((d) => d && safeRealpath(join2(d, BIN)) === self);
     if (!onPath) cached = self.includes("'") ? `node "${self}"` : `node '${self}'`;
   }
   return cached;
 }
 function safeRealpath(p) {
   try {
-    return realpathSync3(p);
+    return realpathSync2(p);
   } catch {
     return void 0;
   }
@@ -2073,7 +1582,7 @@ function aws(args, o) {
   if (o.region) full.push("--region", o.region);
   const bin = process.env.CWL_AXI_AWS || "aws";
   const [exe, argv] = /\.(mjs|cjs|js)$/.test(bin) ? [process.execPath, [bin, ...full]] : [bin, full];
-  return new Promise((resolve2, reject) => {
+  return new Promise((resolve, reject) => {
     const child = spawn2(exe, argv, { stdio: ["ignore", "pipe", "pipe"], env: process.env });
     let out = "";
     let err = "";
@@ -2086,7 +1595,7 @@ function aws(args, o) {
     child.on("close", (code) => {
       if (code === 0) {
         try {
-          resolve2(out.trim() ? JSON.parse(out) : {});
+          resolve(out.trim() ? JSON.parse(out) : {});
         } catch {
           reject(new AxiError("the aws CLI returned output that is not JSON", "AWS_BAD_OUTPUT", ["Check `aws --version` (v2 is needed)"]));
         }
@@ -2123,6 +1632,22 @@ function windowOf(since, until, fallback) {
   const iso = (t) => new Date(t).toISOString().slice(0, 19).replace("T", " ");
   return { start, end, label: `${iso(start)} to ${iso(end)} UTC` };
 }
+async function scanEvents(group, w, pattern, maxTotal, o, onBatch) {
+  let token;
+  let scanned = 0;
+  do {
+    const size = Math.min(PAGE, maxTotal - scanned);
+    const args = ["logs", "filter-log-events", "--log-group-name", group, "--start-time", String(w.start), "--end-time", String(w.end), "--max-items", String(size)];
+    if (pattern) args.push("--filter-pattern", pattern);
+    if (token) args.push("--starting-token", token);
+    const res = await aws(args, o);
+    const events = res.events ?? [];
+    scanned += events.length;
+    onBatch(events);
+    token = res.NextToken ?? res.nextToken;
+  } while (token && scanned < maxTotal);
+  return { scanned, capped: Boolean(token) };
+}
 async function filterEvents(group, w, pattern, max, o) {
   const args = ["logs", "filter-log-events", "--log-group-name", group, "--start-time", String(w.start), "--end-time", String(w.end), "--max-items", String(max + 1)];
   if (pattern) args.push("--filter-pattern", pattern);
@@ -2147,8 +1672,9 @@ async function home() {
     out.account = id.Account ?? "?";
     out.identity = (id.Arn ?? "").split("/").slice(0, 2).join("/") || "?";
   } catch (e) {
-    out.account = `not signed in (${e.message})`;
-    out.help = [`Run \`aws sso login${o.profile ? ` --profile ${o.profile}` : ""}\`, then \`${cmd()}\` again`, `Or pick a profile: \`${cmd()} groups --profile <name> --region <region>\``];
+    const err = e;
+    out.account = err.code === "AWS_AUTH" ? `not signed in (${err.message})` : `unknown (${err.message})`;
+    out.help = err.code === "AWS_AUTH" ? [`Run \`aws sso login${o.profile ? ` --profile ${o.profile}` : ""}\`, then \`${cmd()}\` again`, `Or pick a profile: \`${cmd()} groups --profile <name> --region <region>\``] : err.suggestions;
     return out;
   }
   out.profile = o.profile ?? "(default)";
@@ -2190,22 +1716,31 @@ async function search(args) {
   const limit = num(p, "limit", 50);
   const level = str(p, "level")?.toUpperCase();
   const grep = str(p, "grep")?.toLowerCase();
-  const scan = grep || level ? Math.max(limit * 20, 1e3) : limit;
-  const { events, capped } = await filterEvents(group, w, str(p, "pattern"), scan, o);
-  let lines = events.map((e) => parseEvent(e, !bool(p, "raw")));
-  if (level) lines = lines.filter((l) => l.level === level);
-  if (grep) lines = lines.filter((l) => JSON.stringify(l).toLowerCase().includes(grep));
+  const raw = bool(p, "raw");
+  let lines = [];
+  let matched = 0;
+  const { capped } = await scanEvents(group, w, str(p, "pattern"), num(p, "scan", 2e5), o, (batch) => {
+    for (const e of batch) {
+      if (grep && !JSON.stringify(parseEvent(e, false)).toLowerCase().includes(grep)) continue;
+      const l = parseEvent(e, !raw);
+      if (level && l.level !== level) continue;
+      matched += 1;
+      lines.push(l);
+      if (lines.length > limit * 2) lines = lines.slice(-limit);
+    }
+  });
+  lines = lines.slice(-limit);
   const scope = [str(p, "pattern") && `pattern ${str(p, "pattern")}`, level && `level ${level}`, grep && `grep "${grep}"`].filter(Boolean).join(", ");
-  if (!lines.length) return `search: 0 matching log lines in ${group}${scope ? ` (${scope})` : ""}, ${w.label}`;
-  const shown = lines.slice(-limit);
+  if (!lines.length) return `search: 0 matching log lines in ${group}${scope ? ` (${scope})` : ""}, ${w.label}${capped ? " (PARTIAL: the scan stopped before the end of the window; narrow it or raise --scan)" : ""}`;
+  const shown = lines;
   const out = {
     group,
     window: w.label,
-    count: `${shown.length} of ${lines.length}${capped ? "+" : ""} matching lines${scope ? ` (${scope})` : ""}, latest last`,
+    count: `${shown.length} of ${matched}${capped ? "+" : ""} matching lines${scope ? ` (${scope})` : ""}, latest last${capped ? " (PARTIAL: the scan stopped before the end of the window)" : ""}`,
     lines: shown.map((l) => row(l, bool(p, "full")))
   };
   const help = [];
-  if (capped || lines.length > limit) help.push(`More lines exist: narrow with \`--pattern\`, \`--since\` / \`--until\`, or raise \`--limit\``);
+  if (capped || matched > limit) help.push(`More lines exist: narrow with \`--pattern\`, \`--since\` / \`--until\`, or raise \`--limit\``);
   help.push(`Run \`${cmd()} errors ${group} --since <window>\` for errors grouped by cause`);
   out.help = help;
   return out;
@@ -2230,7 +1765,7 @@ async function request(args) {
     summary: `${plural(lines.length, "line")}${capped ? "+" : ""} from ${new Date(lines[0].time).toISOString().slice(0, 23)}Z over ${span < 1e3 ? `${span}ms` : `${(span / 1e3).toFixed(1)}s`}, ${plural(errors2, "error")}, ${plural(warns, "warning")}, sources: ${[...new Set(lines.map((l) => l.source))].join(", ")}`,
     lines: lines.map((l) => row(l, bool(p, "full")))
   };
-  if (capped) out.help = [`More lines mention it: raise \`--limit\` or narrow \`--since\` / \`--until\``];
+  if (capped) out.help = [`These are the first ${lines.length} lines in time: more mention it. Raise \`--limit\` or move \`--since\` later`];
   return out;
 }
 async function errors(args) {
@@ -2238,11 +1773,16 @@ async function errors(args) {
   const group = requireGroup(p, SPECS.errors);
   const o = awsOpts(p);
   const w = windowOf(str(p, "since"), str(p, "until"), "1h");
-  const scan = num(p, "scan", 5e3);
+  const scan = num(p, "scan", 2e5);
   const levels = bool(p, "warn") ? ["ERROR", "WARN"] : ["ERROR"];
-  const pattern = bool(p, "warn") ? "?ERROR ?error ?WARN ?warn ?Error ?Warn ?panic ?FATAL" : "?ERROR ?error ?Error ?panic ?FATAL ?Exception";
-  const { events, capped } = await filterEvents(group, w, pattern, scan, o);
-  const lines = events.map((e) => parseEvent(e, !bool(p, "raw"))).filter((l) => levels.includes(l.level));
+  const pattern = bool(p, "warn") ? "?ERROR ?error ?Error ?err ?WARN ?warn ?Warn ?panic ?FATAL ?fatal ?Exception ?CRITICAL ?critical" : "?ERROR ?error ?Error ?err ?panic ?FATAL ?fatal ?Exception ?CRITICAL ?critical";
+  const lines = [];
+  const { capped } = await scanEvents(group, w, pattern, scan, o, (batch) => {
+    for (const e of batch) {
+      const l = parseEvent(e, !bool(p, "raw"));
+      if (levels.includes(l.level)) lines.push(l);
+    }
+  });
   if (!lines.length) return `errors: 0 ${levels.join("/")} lines in ${group}, ${w.label}${capped ? ` (scanned the first ${scan} candidate lines)` : ""}`;
   const gs = groupErrors(lines);
   const limit = num(p, "limit", 15);
@@ -2270,23 +1810,33 @@ async function routes(args) {
   const group = requireGroup(p, SPECS.routes);
   const o = awsOpts(p);
   const w = windowOf(str(p, "since"), str(p, "until"), "1h");
-  const scan = num(p, "scan", 2e4);
+  const scan = num(p, "scan", 5e5);
   const sort = str(p, "sort") ?? "errors";
   if (!["count", "errors", "p95"].includes(sort)) throw new AxiError(`unknown --sort "${sort}"`, "VALIDATION_ERROR", ["Use count, errors or p95"]);
-  const { events, capped } = await filterEvents(group, w, str(p, "pattern") ?? '"status"', scan, o);
-  let stats = routeStats(events.map((e) => parseEvent(e, true)));
+  const unit = str(p, "latency-unit");
+  if (unit && !["ns", "us", "ms", "s"].includes(unit)) throw new AxiError(`unknown --latency-unit "${unit}"`, "VALIDATION_ERROR", ["Use ns, us, ms or s"]);
+  const lines = [];
+  const { capped } = await scanEvents(group, w, str(p, "pattern") ?? '"status"', scan, o, (batch) => {
+    for (const e of batch) {
+      const l = parseEvent(e, true);
+      if (l.fields.path !== void 0 || l.fields.route !== void 0 || l.fields.uri !== void 0 || l.fields.url !== void 0) lines.push(l);
+    }
+  });
+  let stats = routeStats(lines, unit);
   const prefix = str(p, "prefix");
   if (prefix) stats = stats.filter((s) => s.route.replace(/^[A-Z]+ /, "").startsWith(prefix));
   if (!stats.length) return `routes: 0 request lines with a path and status in ${group}, ${w.label}${str(p, "pattern") ? "" : ' (searched lines containing "status"; pass --pattern to change it)'}`;
   const total = stats.reduce((n, s) => n + s.count, 0);
-  const key = (s) => sort === "count" ? s.count : sort === "p95" ? percentile(s.latencies, 95) ?? 0 : s.s5xx * 1e6 + s.s4xx * 1e3 + s.count;
-  stats.sort((a, b) => key(b) - key(a));
+  const p95 = (s) => percentile(s.latencies, 95) ?? 0;
+  stats.sort(
+    (a, b) => sort === "count" ? b.count - a.count : sort === "p95" ? p95(b) - p95(a) : b.s5xx - a.s5xx || b.s4xx - a.s4xx || b.count - a.count
+  );
   const limit = num(p, "limit", 20);
   const ms = (v) => v === void 0 ? null : v < 10 ? Math.round(v * 100) / 100 : Math.round(v);
   const out = {
     group,
     window: w.label,
-    count: `${total} requests on ${plural(stats.length, "route")}, ${stats.reduce((n, s) => n + s.s5xx, 0)} 5xx, ${stats.reduce((n, s) => n + s.s4xx, 0)} 4xx${capped ? ` (scan stopped at ${scan} lines: narrow the window for exact counts)` : ""}`,
+    count: `${total} requests on ${plural(stats.length, "route")}, ${stats.reduce((n, s) => n + s.s5xx, 0)} 5xx, ${stats.reduce((n, s) => n + s.s4xx, 0)} 4xx${capped ? ` (PARTIAL: stopped after ${scan} lines; narrow the window, raise --scan, or exclude noise like --pattern '"status" -"health"')` : ""}`,
     routes: stats.slice(0, limit).map((s) => ({ route: s.route, count: s.count, http5xx: s.s5xx, http4xx: s.s4xx, p50_ms: ms(percentile(s.latencies, 50)), p95_ms: ms(percentile(s.latencies, 95)) }))
   };
   const help = [];
@@ -2295,25 +1845,7 @@ async function routes(args) {
   out.help = help;
   return out;
 }
-async function setup(args) {
-  const p = parseArgs(args, SPECS.setup);
-  if (p.positionals[0] !== "hooks") throw new AxiError(`unknown setup target "${p.positionals[0] ?? ""}"`, "VALIDATION_ERROR", [`Run \`${cmd()} setup hooks\``]);
-  const self = (process.argv[1] ?? "").replace(/\\/g, "/");
-  if (self.endsWith(`/plugin/${BIN}.mjs`)) return { setup: "nothing to do: the Claude Code plugin already loads this tool's skill" };
-  const scope = bool(p, "project") ? "project" : "user";
-  const errs = [];
-  await installSessionStartHooks({ scope, marker: BIN, binaryNames: [BIN], distEntrypoints: [`dist/bin/${BIN}.js`], onError: (m) => errs.push(m) });
-  const status = sessionStartHookStatus({ scope, marker: BIN });
-  const installed = [status.claude, status.codex, status.opencode].filter((s) => s.installed).length;
-  if (!installed) throw new AxiError(`no session hook was installed (${scope} scope)`, "SETUP_FAILED", [...errs.slice(0, 3), `Install the CLI globally first: \`npm i -g ${BIN}\``]);
-  return {
-    setup: `session hooks installed or already up to date in ${installed} of 3 agents (${scope} scope)`,
-    claude: status.claude.installed ? status.claude.path : "not installed",
-    codex: status.codex.installed ? status.codex.path : "not installed",
-    opencode: status.opencode.installed ? status.opencode.path : "not installed"
-  };
-}
-var BIN, AWS_FLAGS, SPECS, cached;
+var BIN, AWS_FLAGS, SPECS, cached, PAGE;
 var init_commands = __esm({
   "src/commands.ts"() {
     "use strict";
@@ -2327,7 +1859,7 @@ var init_commands = __esm({
       groups: { name: "groups", flags: { prefix: "string", limit: "number", ...AWS_FLAGS }, maxPositionals: 0, usage: `${BIN} groups [--prefix <text>] [--limit <n>]` },
       search: {
         name: "search",
-        flags: { since: "string", until: "string", pattern: "string", grep: "string", level: "string", limit: "number", full: "boolean", raw: "boolean", ...AWS_FLAGS },
+        flags: { since: "string", until: "string", pattern: "string", grep: "string", level: "string", limit: "number", scan: "number", full: "boolean", raw: "boolean", ...AWS_FLAGS },
         maxPositionals: 1,
         usage: `${BIN} search <log-group> [--since 1h] [--until <time>] [--pattern '<filter pattern>'] [--grep <text>] [--level ERROR] [--limit <n>] [--full] [--raw]`
       },
@@ -2345,12 +1877,12 @@ var init_commands = __esm({
       },
       routes: {
         name: "routes",
-        flags: { since: "string", until: "string", pattern: "string", prefix: "string", sort: "string", limit: "number", scan: "number", ...AWS_FLAGS },
+        flags: { since: "string", until: "string", pattern: "string", prefix: "string", sort: "string", limit: "number", scan: "number", "latency-unit": "string", ...AWS_FLAGS },
         maxPositionals: 1,
-        usage: `${BIN} routes <log-group> [--since 1h] [--until <time>] [--pattern '<filter pattern>'] [--prefix /api] [--sort count|errors|p95] [--limit <n>] [--scan <n>]`
-      },
-      setup: { name: "setup", flags: { project: "boolean" }, maxPositionals: 1, usage: `${BIN} setup hooks [--project]` }
+        usage: `${BIN} routes <log-group> [--since 1h] [--until <time>] [--pattern '<filter pattern>'] [--prefix /api] [--sort count|errors|p95] [--latency-unit ns|us|ms|s] [--limit <n>] [--scan <n>]`
+      }
     };
+    PAGE = 1e4;
   }
 });
 
@@ -2374,8 +1906,7 @@ async function main(argv = process.argv.slice(2)) {
       errors: (args) => errors(args),
       request: (args) => request(args),
       routes: (args) => routes(args),
-      search: (args) => search(args),
-      setup: (args) => setup(args)
+      search: (args) => search(args)
     })
   });
 }
@@ -2390,14 +1921,13 @@ var init_cli2 = __esm({
     AWS = `  --profile <name>   AWS profile (default: $AWS_PROFILE)
   --region <region>  AWS region (default: $AWS_REGION or the profile's)`;
     TOP_LEVEL_HELP = `usage: ${BIN} [command] [args] [flags]
-commands[7]{command,description}:
+commands[6]{command,description}:
   (none),"home view: the AWS account and region in use, and what to run next"
   groups,"log groups by name prefix, with size and retention"
   errors,"ERROR lines in a window, grouped by cause, with counts, first and last seen"
   request,"every line that mentions one request, trace or record id, in time order"
   routes,"HTTP request lines per route: count, 4xx, 5xx, p50 and p95 latency"
   search,"lines in a window by CloudWatch filter pattern, level or text"
-  setup,"setup hooks: add the home view to Claude Code, Codex and OpenCode session start"
 Read-only: it only calls sts get-caller-identity, logs describe-log-groups and logs filter-log-events.
 Emails, phone and ID numbers, JWTs and secret-named fields are redacted unless --raw.
 Kubernetes shipper envelopes (fluent-bit, fluentd) are unwrapped to the app's own JSON line.
@@ -2420,11 +1950,11 @@ examples:
       errors: `usage: ${BIN} errors <log-group> [flags]
 ERROR lines (WARN too with --warn) grouped by cause: message plus the error field, numbers and ids normalized.
 flags[8]:
-  --since <time>     15m, 2h, 3d, an ISO time or epoch ms (default 1h)
+  --since <time>     15m, 2h, 3d, an ISO date or time (2026-01-05, 2026-01-05T10:00:00Z) or epoch ms (default 1h)
   --until <time>     end of the window (default now)
   --warn             include WARN lines
   --limit <n>        groups to show (default 15)
-  --scan <n>         candidate lines to read at most (default 5000)
+  --scan <n>         candidate lines to read at most (default 200000, paged)
   --raw              do not redact
 ${AWS}
 examples:
@@ -2445,15 +1975,16 @@ examples:
 `,
       routes: `usage: ${BIN} routes <log-group> [flags]
 Aggregates request log lines that carry a path and a status (and a latency, if any) per method and route; ids in paths become :id.
-Latency: integer nanoseconds (Go time.Duration), *_ms in ms, "12ms" / "1.5s" strings; other numbers are read as ms.
-flags[9]:
+Latency: a key ending in _ms/_us/_ns/_s says its unit; a bare integer is nanoseconds (Go time.Duration), a bare fraction is ms; "12ms" / "1.5s" strings carry their unit; --latency-unit overrides.
+flags[10]:
   --since <time>     default 1h
   --until <time>     default now
-  --pattern <p>      CloudWatch filter pattern for request lines (default '"status"')
+  --pattern <p>      CloudWatch filter pattern for request lines (default '"status"'; '"status" -"health"' drops health checks)
   --prefix <path>    only routes whose path starts with this
   --sort <key>       errors (default), count or p95
   --limit <n>        routes to show (default 20)
-  --scan <n>         lines to read at most (default 20000)
+  --latency-unit <u> ns, us, ms or s, when the logs use another convention
+  --scan <n>         lines to read at most (default 500000, paged)
 ${AWS}
 examples:
   ${BIN} routes /aws/containers/orders --since 6h
@@ -2461,12 +1992,13 @@ examples:
 `,
       search: `usage: ${BIN} search <log-group> [flags]
 Lines in a window, latest last. --pattern is filtered by CloudWatch; --level and --grep after parsing.
-flags[10]:
+flags[11]:
   --since <time>     default 1h
   --until <time>     default now
   --pattern <p>      CloudWatch filter pattern, for example '"timeout"' or '{ $.status = 500 }'
   --level <level>    ERROR, WARN, INFO, DEBUG
-  --grep <text>      case-insensitive text match on the parsed line
+  --grep <text>      case-insensitive text match on the line before redaction (output stays redacted)
+  --scan <n>         lines to read at most (default 200000, paged); the newest matches are kept
   --limit <n>        lines to show (default 50)
   --full             do not truncate lines
   --raw              do not redact
@@ -2474,13 +2006,6 @@ ${AWS}
 examples:
   ${BIN} search /aws/containers/orders --level ERROR --since 30m
   ${BIN} search /aws/containers/orders --pattern '"payment"' --grep declined
-`,
-      setup: `usage: ${BIN} setup hooks [--project]
-Installs a session-start hook in Claude Code, Codex and OpenCode that shows the home view. Safe to run again.
-flags[1]:
-  --project  install into this repository's agent config instead of your user config
-examples:
-  ${BIN} setup hooks
 `
     };
   }

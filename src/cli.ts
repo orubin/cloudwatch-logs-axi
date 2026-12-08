@@ -1,5 +1,5 @@
 import { runAxiCli } from "axi-sdk-js";
-import { BIN, errors, groups, home, request, routes, search, setup } from "./commands.js";
+import { BIN, errors, groups, home, request, routes, search } from "./commands.js";
 import { VERSION } from "./version.js";
 
 export const DESCRIPTION = "Read AWS CloudWatch Logs for agents: errors grouped by cause, one request's story, per-route status and latency, with PII redacted";
@@ -8,14 +8,13 @@ const AWS = `  --profile <name>   AWS profile (default: $AWS_PROFILE)
   --region <region>  AWS region (default: $AWS_REGION or the profile's)`;
 
 export const TOP_LEVEL_HELP = `usage: ${BIN} [command] [args] [flags]
-commands[7]{command,description}:
+commands[6]{command,description}:
   (none),"home view: the AWS account and region in use, and what to run next"
   groups,"log groups by name prefix, with size and retention"
   errors,"ERROR lines in a window, grouped by cause, with counts, first and last seen"
   request,"every line that mentions one request, trace or record id, in time order"
   routes,"HTTP request lines per route: count, 4xx, 5xx, p50 and p95 latency"
   search,"lines in a window by CloudWatch filter pattern, level or text"
-  setup,"setup hooks: add the home view to Claude Code, Codex and OpenCode session start"
 Read-only: it only calls sts get-caller-identity, logs describe-log-groups and logs filter-log-events.
 Emails, phone and ID numbers, JWTs and secret-named fields are redacted unless --raw.
 Kubernetes shipper envelopes (fluent-bit, fluentd) are unwrapped to the app's own JSON line.
@@ -39,11 +38,11 @@ examples:
   errors: `usage: ${BIN} errors <log-group> [flags]
 ERROR lines (WARN too with --warn) grouped by cause: message plus the error field, numbers and ids normalized.
 flags[8]:
-  --since <time>     15m, 2h, 3d, an ISO time or epoch ms (default 1h)
+  --since <time>     15m, 2h, 3d, an ISO date or time (2026-01-05, 2026-01-05T10:00:00Z) or epoch ms (default 1h)
   --until <time>     end of the window (default now)
   --warn             include WARN lines
   --limit <n>        groups to show (default 15)
-  --scan <n>         candidate lines to read at most (default 5000)
+  --scan <n>         candidate lines to read at most (default 200000, paged)
   --raw              do not redact
 ${AWS}
 examples:
@@ -64,15 +63,16 @@ examples:
 `,
   routes: `usage: ${BIN} routes <log-group> [flags]
 Aggregates request log lines that carry a path and a status (and a latency, if any) per method and route; ids in paths become :id.
-Latency: integer nanoseconds (Go time.Duration), *_ms in ms, "12ms" / "1.5s" strings; other numbers are read as ms.
-flags[9]:
+Latency: a key ending in _ms/_us/_ns/_s says its unit; a bare integer is nanoseconds (Go time.Duration), a bare fraction is ms; "12ms" / "1.5s" strings carry their unit; --latency-unit overrides.
+flags[10]:
   --since <time>     default 1h
   --until <time>     default now
-  --pattern <p>      CloudWatch filter pattern for request lines (default '"status"')
+  --pattern <p>      CloudWatch filter pattern for request lines (default '"status"'; '"status" -"health"' drops health checks)
   --prefix <path>    only routes whose path starts with this
   --sort <key>       errors (default), count or p95
   --limit <n>        routes to show (default 20)
-  --scan <n>         lines to read at most (default 20000)
+  --latency-unit <u> ns, us, ms or s, when the logs use another convention
+  --scan <n>         lines to read at most (default 500000, paged)
 ${AWS}
 examples:
   ${BIN} routes /aws/containers/orders --since 6h
@@ -80,12 +80,13 @@ examples:
 `,
   search: `usage: ${BIN} search <log-group> [flags]
 Lines in a window, latest last. --pattern is filtered by CloudWatch; --level and --grep after parsing.
-flags[10]:
+flags[11]:
   --since <time>     default 1h
   --until <time>     default now
   --pattern <p>      CloudWatch filter pattern, for example '"timeout"' or '{ $.status = 500 }'
   --level <level>    ERROR, WARN, INFO, DEBUG
-  --grep <text>      case-insensitive text match on the parsed line
+  --grep <text>      case-insensitive text match on the line before redaction (output stays redacted)
+  --scan <n>         lines to read at most (default 200000, paged); the newest matches are kept
   --limit <n>        lines to show (default 50)
   --full             do not truncate lines
   --raw              do not redact
@@ -93,13 +94,6 @@ ${AWS}
 examples:
   ${BIN} search /aws/containers/orders --level ERROR --since 30m
   ${BIN} search /aws/containers/orders --pattern '"payment"' --grep declined
-`,
-  setup: `usage: ${BIN} setup hooks [--project]
-Installs a session-start hook in Claude Code, Codex and OpenCode that shows the home view. Safe to run again.
-flags[1]:
-  --project  install into this repository's agent config instead of your user config
-examples:
-  ${BIN} setup hooks
 `,
 };
 
@@ -117,7 +111,6 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
       request: (args: string[]) => request(args),
       routes: (args: string[]) => routes(args),
       search: (args: string[]) => search(args),
-      setup: (args: string[]) => setup(args),
     }) as Parameters<typeof runAxiCli>[0]["commands"],
   });
 }
