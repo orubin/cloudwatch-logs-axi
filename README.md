@@ -17,7 +17,7 @@ Ten hours of one busy service is easily 100 MB of `filter-log-events` JSON, and 
 
 - **`errors`**: what is failing, grouped by cause, with counts and first and last seen.
 - **`request`**: everything one request, order or record id logged, in time order.
-- **`routes`**: which endpoints return 4xx or 5xx, and how slow they are (p50 and p95).
+- **`routes`**: which endpoints return 4xx or 5xx (`--errors-only` gets just those, fast), and how slow they are (p50 and p95).
 - **`search`**: the raw lines behind a cause, filtered by pattern, level or text.
 
 How it works:
@@ -30,23 +30,35 @@ How it works:
 ## Benchmark
 
 <!-- bench:start -->
-The same headless Claude Code agent (Sonnet 5.5) answered 3 questions about a real service's logs, 3 times with the plugin and 3 times without. The logs were a fixed 10-hour window of a production-style Kubernetes service on a dev account: 123 MB of `filter-log-events` JSON, with every line inside a fluent-bit envelope. Both conditions got the identical prompt, the same tools, and the same AWS login with read-only use. The only difference was `--plugin-dir`. The right answers were computed beforehand by a separate script that used the raw `aws` CLI.
+The same headless Claude Code agent (Sonnet 5.5) answered 4 questions about a real service's logs, 3 times with the plugin and 3 times without. The logs were a fixed 10-hour window of a Kubernetes service on a dev account: 73,466 events and 123 MB of `filter-log-events` JSON, each line in a fluent-bit envelope. Both conditions got the identical prompt, the same tools, and the same read-only AWS login. The only difference was `--plugin-dir`. A separate script that used only the raw `aws` CLI computed the right answers beforehand. The 4th question was added after the speed work below, as a check on cases the tool wasn't tuned for.
 
-| Question (3 runs each) | Correct: without / with | Cost per question | Tokens read | Time |
+| Question (3 runs each) | Correct: without / with | Cost per question | Time | Tokens read |
 | --- | --- | --- | --- | --- |
-| Which routes returned 4xx/5xx, how many (72,838 requests) | 100% / 100% | $0.105 / **$0.071** (-32%) | 145k / **93k** | 46s / **62s** |
-| ERROR lines grouped by cause (138 lines) | 100% / 100% | $0.059 / **$0.056** (-7%) | 83k / **90k** | 16s / **14s** |
-| When one error cause started and stopped | 100% / 100% | $0.048 / **$0.055** (+16%) | 59k / **91k** | 16s / **14s** |
-| **All 18 runs** | 100% / 100% | $0.071 / **$0.061** (-14%) | 95k / **91k** (-4%) | 26s / **30s** (+15%) |
+| Which routes returned 4xx/5xx (72,838 requests) | 100% / 100% | $0.103 / **$0.057** (-45%) | 56s / **13s** (-77%) | 126k / **68k** |
+| ERROR lines grouped by cause (138 lines) | 100% / 100% | $0.073 / **$0.050** (-31%) | 19s / **10s** (-46%) | 88k / **67k** |
+| When one error cause started and stopped | 100% / 100% | $0.045 / **$0.063** (+42%) | 13s / **16s** (+22%) | 58k / **93k** |
+| *Held out:* one route's request and 4xx count | 100% / 100% | $0.078 / **$0.047** (-40%) | 40s / **32s** (-20%) | 93k / **67k** |
+| **All 24 runs** | 100% / 100% | $0.075 / **$0.054** (-27%) | 32s / **18s** (-44%) | 91k / **74k** (-19%) |
 
-The plain result is that this plugin helps less than the other two.
+**Cost per question** is the API cost Claude Code reports for one whole session (`total_cost_usd`, Sonnet 5.5 prices, caching included).
 
-- **Both conditions got every answer right.** A capable agent with the `aws` CLI is a strong baseline for logs, because CloudWatch filters on the server.
-- **The plugin is cheaper on the aggregate question and slower.** For "which routes fail", the agent without the plugin wrote a narrow server-side filter for error lines and counted a few hundred of them. `routes` reads every request in the window (72,838 lines in about 60 s) so it can also report totals and p50/p95 latency. That cost 32% less and used 36% fewer tokens, but took longer.
-- **It's about even on the narrow questions.** For causes and timelines, loading the skill and reading `--help` costs the plugin agent about two extra turns, as much as it saves.
-- **Where it should matter most, this benchmark doesn't measure.** Every answer here was a count. The redaction (no emails, IDs or tokens in the transcript) and the unwrapped, readable lines matter most when an agent reads raw lines, as in `request` and `search`. Those questions are harder to grade automatically and are not in this benchmark.
+### What made the first version slow, and what changed
 
-An earlier run of this benchmark was thrown away: its prompt told agents to "work only from the files" while giving them none, so most runs never queried AWS. Measured on 08.12.2026 with Claude Code 2.1.339.
+The first run of this benchmark had the plugin 14% cheaper but **15% slower**. Measuring where the time went:
+
+| Cause | Measured | Change | Effect |
+| --- | --- | --- | --- |
+| Agents tried the AWS CLI's `--start`/`--end` flag names first and got an error | +1 turn in every run | Those names, and `--start-time`/`--end-time`, now work too | the wasted turn is gone |
+| `routes` read every line to answer "which routes fail" | 68% of the bytes were health checks, and only 13% of each event is the app's own line (the rest is shipper metadata) | `routes --errors-only` asks CloudWatch for 4xx/5xx lines only | 62 s → 4.5 s, the same 288 errors as the independent count |
+| The full scan fetched pages one after another | 15 API calls per 10,000-event page, and FilterLogEvents allows 5 calls a second | 3 time slices at once, with the CLI's adaptive retries on throttling | 63 s → about 25 s |
+| `search --grep` downloaded the whole window and filtered locally | about 30 s for 132 lines | plain-word search text goes to CloudWatch as a case-insensitive regex (`%[tT][oO]...%`) | 3.5 s, the same 132 lines |
+
+What's still not a win:
+
+- **The timeline question costs more with the plugin (+42%).** The agent finds the answer with `errors`, then double-checks it with `search`. That costs 2 more turns than the agent without the plugin needs.
+- **One run in ten of the parallel full scan came back 9 lines short** (72,829 against 72,838), right after a rebuild. The cause wasn't found. Nine runs after it were exact, and CloudWatch's own per-slice counts add up exactly. Use `--errors-only` or a narrower window when exact totals matter.
+
+Measured on 08.12.2026 with Claude Code 2.1.339.
 <!-- bench:end -->
 
 ## Quick start
@@ -116,13 +128,13 @@ Ids in paths become `:id`, so `/orders/123` and `/orders/456` count as one route
 | `routes <group>` | Which routes return 4xx or 5xx, and what are p50 and p95? `--sort errors\|count\|p95`. |
 | `search <group>` | The lines themselves, by `--pattern`, `--level` or `--grep`, newest last. |
 
-Every command takes `--since` and `--until` (`15m`, `2h`, `3d`, an ISO date or time, or epoch ms) and `--profile` and `--region`. Every command has `--help`, and an unknown flag fails with exit code 2 and the valid flags.
+Every command takes `--since` and `--until` (`15m`, `2h`, `3d`, an ISO date or time, or epoch ms; `--start`/`--end` work too) and `--profile` and `--region`. Every command has `--help`, and an unknown flag fails with exit code 2 and the valid flags.
 
 ## Development
 
 ```sh
 npm ci
-npm run check        # build, skill and bundle freshness, 50 tests (against a fake aws CLI)
+npm run check        # build, skill and bundle freshness, 58 tests (against a fake aws CLI)
 npx -y axi-axi validate "node dist/bin/cloudwatch-logs-axi.js" --dir .
 ```
 
