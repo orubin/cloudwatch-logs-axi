@@ -64,7 +64,7 @@ examples:
 `,
   routes: `usage: ${BIN} routes <log-group> [flags]
 Aggregates request log lines that carry a path and a status (and a latency, if any) per method and route; ids in paths become :id.
-Latency: a key ending in _ms/_us/_ns/_s says its unit; a bare integer field is read as nanoseconds (Go time.Duration) when its median is 100,000 or more or a value reaches 1,000,000, else as ms; a bare fraction is ms; "12ms" / "1.5s" strings carry their unit; --latency-unit overrides.
+Latency: a key ending in _ms/_us/_ns/_s says its unit; a bare integer field (latency, duration...) is always read as nanoseconds (Go time.Duration), with a hint when the values look like ms; a bare fraction is ms; "12ms" / "1.5s" strings carry their unit; --latency-unit overrides.
 flags[11]:
   --since <time>     default 1h
   --until <time>     default now

@@ -21,7 +21,7 @@ var VERSION;
 var init_version = __esm({
   "src/version.ts"() {
     "use strict";
-    VERSION = "0.2.2";
+    VERSION = "0.2.3";
   }
 });
 
@@ -1470,16 +1470,17 @@ function latencyMs(key, v, unit) {
   return Number.isInteger(v) ? v * factor.ns : v;
 }
 function bareIntegerUnits(lines) {
-  const values = /* @__PURE__ */ new Map();
+  return new Map([...bareLatencyMax(lines).keys()].map((k) => [k, "ns"]));
+}
+function bareLatencyMax(lines) {
+  const max = /* @__PURE__ */ new Map();
   for (const l of lines) {
     for (const [k, v] of Object.entries(l.fields)) {
       if (!BARE_LATENCY_KEYS.includes(k.toLowerCase()) || typeof v !== "number" || !Number.isInteger(v)) continue;
-      const list = values.get(k) ?? [];
-      list.push(v);
-      values.set(k, list);
+      max.set(k, Math.max(max.get(k) ?? 0, v));
     }
   }
-  return new Map([...values].map(([k, list]) => [k, (percentile(list, 50) ?? 0) >= 1e5 || Math.max(...list) >= 1e6 ? "ns" : "ms"]));
+  return max;
 }
 function describeUnits(units) {
   if (!units.size) return "";
@@ -1487,7 +1488,6 @@ function describeUnits(units) {
 }
 function routeStats(lines, unit) {
   const map = /* @__PURE__ */ new Map();
-  const bare = bareIntegerUnits(lines);
   for (const l of lines) {
     const path = pick(l.fields, PATH_KEYS, "string");
     const status = Number(pick(l.fields, STATUS_KEYS, "number"));
@@ -1505,7 +1505,7 @@ function routeStats(lines, unit) {
     const latKey = Object.keys(l.fields).find((k) => LATENCY_KEYS.includes(k.toLowerCase()));
     const raw = latKey === void 0 ? void 0 : l.fields[latKey];
     const bareInt = latKey !== void 0 && BARE_LATENCY_KEYS.includes(latKey.toLowerCase()) && typeof raw === "number" && Number.isInteger(raw);
-    const ms = latKey === void 0 ? void 0 : latencyMs(latKey, raw, unit ?? (bareInt ? bare.get(latKey) : void 0));
+    const ms = latKey === void 0 ? void 0 : latencyMs(latKey, raw, unit ?? (bareInt ? "ns" : void 0));
     if (ms !== void 0) s.latencies.push(ms);
   }
   return [...map.values()];
@@ -1965,7 +1965,9 @@ async function routes(args) {
     routes: stats.slice(0, limit).map((s) => ({ route: s.route, count: s.count, http5xx: s.s5xx, http4xx: s.s4xx, p50_ms: ms(percentile(s.latencies, 50)), p95_ms: ms(percentile(s.latencies, 95)) })),
     latency_unit: unit ? `${unit} (--latency-unit)` : `${describeUnits(bareIntegerUnits(lines)) || "units taken from the field names"}; pass --latency-unit if wrong`
   };
+  const smallFields = unit ? [] : [...bareLatencyMax(lines)].filter(([, max]) => max < 1e5).map(([k]) => k);
   const help = [];
+  if (smallFields.length) help.push(`${smallFields.join(", ")} never reaches 0.1 ms as nanoseconds: if the values are milliseconds, run again with \`--latency-unit ms\``);
   if (stats.length > limit) help.push(`Run with \`--limit ${stats.length}\` for every route`);
   help.push(`Run \`${cmd()} search ${group} --grep "<route>" --since <window>\` for one route's lines`);
   out.help = help;
@@ -2107,7 +2109,7 @@ examples:
 `,
       routes: `usage: ${BIN} routes <log-group> [flags]
 Aggregates request log lines that carry a path and a status (and a latency, if any) per method and route; ids in paths become :id.
-Latency: a key ending in _ms/_us/_ns/_s says its unit; a bare integer field is read as nanoseconds (Go time.Duration) when its median is 100,000 or more or a value reaches 1,000,000, else as ms; a bare fraction is ms; "12ms" / "1.5s" strings carry their unit; --latency-unit overrides.
+Latency: a key ending in _ms/_us/_ns/_s says its unit; a bare integer field (latency, duration...) is always read as nanoseconds (Go time.Duration), with a hint when the values look like ms; a bare fraction is ms; "12ms" / "1.5s" strings carry their unit; --latency-unit overrides.
 flags[11]:
   --since <time>     default 1h
   --until <time>     default now

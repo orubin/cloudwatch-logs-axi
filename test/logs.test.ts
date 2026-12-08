@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorKey, groupErrors, latencyMs, normalizeRoute, parseEvent, parseTime, percentile, redactText, redactValue, routeStats } from "../src/logs.js";
+import { errorKey, groupErrors, latencyMs, normalizeRoute, parseEvent, parseTime, percentile, redactText, redactValue, routeStats, bareLatencyMax } from "../src/logs.js";
 
 const envelope = (inner: object, pod = "orders-7d9f-abcde") => ({
   timestamp: 1_700_000_000_000,
@@ -137,17 +137,23 @@ describe("routes", () => {
     expect(latencyMs("latency", 1_200_000_000)).toBe(1200);
   });
 
-  it("reads bare integer latencies as nanoseconds when the sample has large values, as milliseconds when all are small", () => {
-    const go = [80_000, 90_000, 5_000_000].map((ns) => parseEvent(envelope({ method: "GET", path: "/a", status: 200, latency: ns })));
-    expect(routeStats(go)[0].latencies).toEqual([0.08, 0.09, 5]);
-    const node = [12, 140, 900].map((ms) => parseEvent(envelope({ method: "GET", path: "/a", status: 200, duration: ms })));
-    expect(routeStats(node)[0].latencies).toEqual([12, 140, 900]);
+  it("always reads bare integer latencies as nanoseconds, whatever the values; --latency-unit ms overrides", () => {
+    const fast = [50_000, 80_000].map((ns) => parseEvent(envelope({ method: "GET", path: "/a", status: 200, latency: ns })));
+    routeStats(fast)[0].latencies.forEach((v, i) => expect(v).toBeCloseTo([0.05, 0.08][i], 9));
+    const node = [245, 300, 1_200_000].map((ms) => parseEvent(envelope({ method: "GET", path: "/a", status: 200, duration: ms })));
+    routeStats(node)[0].latencies.forEach((v, i) => expect(v).toBeCloseTo([0.000245, 0.0003, 1.2][i], 9));
+    expect(routeStats(node, "ms")[0].latencies).toEqual([245, 300, 1_200_000]);
   });
 
-  it("judges each latency field on its own: a large ns field does not flip a ms field", () => {
+  it("reports the largest value of each bare latency field, for the milliseconds hint", () => {
+    const lines = [12, 900].map((v) => parseEvent(envelope({ method: "GET", path: "/a", status: 200, duration: v, took_ms: 5 })));
+    expect([...bareLatencyMax(lines)]).toEqual([["duration", 900]]);
+  });
+
+  it("keeps the units a key name states, next to bare fields", () => {
     const lines = [
       parseEvent(envelope({ method: "GET", path: "/a", status: 200, latency: 123_456_789 })),
-      parseEvent(envelope({ method: "GET", path: "/b", status: 200, duration: 245 })),
+      parseEvent(envelope({ method: "GET", path: "/b", status: 200, duration_ms: 245 })),
     ];
     const stats = Object.fromEntries(routeStats(lines).map((s) => [s.route, s.latencies]));
     expect(stats["GET /a"]).toEqual([123.456789]);

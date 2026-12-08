@@ -297,22 +297,24 @@ export function latencyMs(key: string, v: unknown, unit?: LatencyUnit): number |
 }
 
 /**
- * The unit of each bare integer latency field (latency, duration...), decided per field: Go's
- * time.Duration in nanoseconds when the median is 100,000 or more, or when any value is 1,000,000 or
- * more (16 minutes as ms); otherwise milliseconds. Each field is judged on its own values.
+ * Bare integer latency fields (latency, duration...) and their largest value. Their unit cannot be told
+ * from the numbers (a fast Go service and a slow Node one overlap), so they are always read as Go's
+ * time.Duration in nanoseconds, stated in the output; --latency-unit overrides it.
  */
 export function bareIntegerUnits(lines: LogLine[]): Map<string, LatencyUnit> {
-  const values = new Map<string, number[]>();
+  return new Map([...bareLatencyMax(lines).keys()].map((k) => [k, "ns" as LatencyUnit]));
+}
+
+/** Largest value of each bare integer latency field, for the "looks like milliseconds" hint. */
+export function bareLatencyMax(lines: LogLine[]): Map<string, number> {
+  const max = new Map<string, number>();
   for (const l of lines) {
     for (const [k, v] of Object.entries(l.fields)) {
       if (!BARE_LATENCY_KEYS.includes(k.toLowerCase()) || typeof v !== "number" || !Number.isInteger(v)) continue;
-      const list = values.get(k) ?? [];
-      list.push(v);
-      values.set(k, list);
+      max.set(k, Math.max(max.get(k) ?? 0, v));
     }
   }
-  // ns when the median is 0.1 ms or more as ns, or when any value would be a 16-minute request as ms.
-  return new Map([...values].map(([k, list]) => [k, (percentile(list, 50) ?? 0) >= 100_000 || Math.max(...list) >= 1_000_000 ? "ns" : "ms"]));
+  return max;
 }
 
 /** One line for the output: which unit each bare latency field was read in. */
@@ -323,7 +325,6 @@ export function describeUnits(units: Map<string, LatencyUnit>): string {
 
 export function routeStats(lines: LogLine[], unit?: LatencyUnit): RouteStat[] {
   const map = new Map<string, RouteStat>();
-  const bare = bareIntegerUnits(lines);
   for (const l of lines) {
     const path = pick(l.fields, PATH_KEYS, "string");
     const status = Number(pick(l.fields, STATUS_KEYS, "number"));
@@ -342,7 +343,7 @@ export function routeStats(lines: LogLine[], unit?: LatencyUnit): RouteStat[] {
     const raw = latKey === undefined ? undefined : l.fields[latKey];
     // Only a key that does not state its unit (latency, duration...) gets the sample-wide guess.
     const bareInt = latKey !== undefined && BARE_LATENCY_KEYS.includes(latKey.toLowerCase()) && typeof raw === "number" && Number.isInteger(raw);
-    const ms = latKey === undefined ? undefined : latencyMs(latKey, raw, unit ?? (bareInt ? bare.get(latKey) : undefined));
+    const ms = latKey === undefined ? undefined : latencyMs(latKey, raw, unit ?? (bareInt ? "ns" : undefined));
     if (ms !== undefined) s.latencies.push(ms);
   }
   return [...map.values()];

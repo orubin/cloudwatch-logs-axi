@@ -12,6 +12,7 @@ import {
   percentile,
   routeStats,
   bareIntegerUnits,
+  bareLatencyMax,
   describeUnits,
   type LatencyUnit,
   type LogLine,
@@ -518,7 +519,10 @@ export async function routes(args: string[]): Promise<Out | string> {
     routes: stats.slice(0, limit).map((s) => ({ route: s.route, count: s.count, http5xx: s.s5xx, http4xx: s.s4xx, p50_ms: ms(percentile(s.latencies, 50)), p95_ms: ms(percentile(s.latencies, 95)) })),
     latency_unit: unit ? `${unit} (--latency-unit)` : `${describeUnits(bareIntegerUnits(lines)) || "units taken from the field names"}; pass --latency-unit if wrong`,
   };
+  // A whole field under 0.1 ms as nanoseconds is more likely milliseconds: say so, do not change the figures.
+  const smallFields = unit ? [] : [...bareLatencyMax(lines)].filter(([, max]) => max < 100_000).map(([k]) => k);
   const help: string[] = [];
+  if (smallFields.length) help.push(`${smallFields.join(", ")} never reaches 0.1 ms as nanoseconds: if the values are milliseconds, run again with \`--latency-unit ms\``);
   if (stats.length > limit) help.push(`Run with \`--limit ${stats.length}\` for every route`);
   help.push(`Run \`${cmd()} search ${group} --grep "<route>" --since <window>\` for one route's lines`);
   out.help = help;

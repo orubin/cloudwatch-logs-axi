@@ -58,7 +58,7 @@ What's still not a win:
 - **The timeline question costs more with the plugin (+42%).** The agent finds the answer with `errors`, then double-checks it with `search`. That costs 2 more turns than the agent without the plugin needs.
 - **One run in ten of the parallel full scan came back 9 lines short** (72,829 against 72,838), right after a rebuild. The cause wasn't found. Nine runs after it were exact, and CloudWatch's own per-slice counts add up exactly. Use `--errors-only` or a narrower window when exact totals matter.
 
-Measured on 08.12.2026 with Claude Code 2.1.339.
+Measured on 08.12.2026 with Claude Code 2.1.339, on version 0.2.0. Later versions changed redaction, latency units and the error filter terms. Each was checked against the same right answers on the real window (138 errors, 288 error responses, 72,838 requests, 132 grep lines), but the agent benchmark was not run again.
 <!-- bench:end -->
 
 ## Quick start
@@ -68,10 +68,10 @@ npx -y cloudwatch-logs-axi --profile <profile> --region <region>      # needs th
 cloudwatch-logs-axi groups --prefix /aws/containers --profile <profile>
 ```
 
-As a Claude Code plugin, from a local clone (this repository is private):
+As a Claude Code plugin:
 
 ```text
-/plugin marketplace add <path to this clone>
+/plugin marketplace add orubin/cloudwatch-logs-axi
 /plugin install cloudwatch-logs-axi@cloudwatch-logs-axi
 ```
 
@@ -117,7 +117,7 @@ routes[3]{route,count,http5xx,http4xx,p50_ms,p95_ms}:
   "GET /api/v1/orders/:id",10,0,0,5.5,5.9
 ```
 
-Ids in paths become `:id`, so `/orders/123` and `/orders/456` count as one route. Latency: a key ending in `_ms`, `_us`, `_ns` or `_s` states its unit. A bare integer field is read as Go's `time.Duration` in nanoseconds when its median is 100,000 or more (or any value reaches 1,000,000), otherwise as milliseconds, and `routes` says which it assumed. A bare fraction is milliseconds. `--latency-unit` overrides both.
+Ids in paths become `:id`, so `/orders/123` and `/orders/456` count as one route. Latency: a key ending in `_ms`, `_us`, `_ns` or `_s` states its unit. A bare integer field (`latency`, `duration`...) is always read as Go's `time.Duration` in nanoseconds, `routes` says so, and it adds a hint when the values look like milliseconds. A bare fraction is milliseconds. `--latency-unit` overrides both.
 
 | Command | What it answers |
 | --- | --- |
@@ -130,11 +130,19 @@ Ids in paths become `:id`, so `/orders/123` and `/orders/456` count as one route
 
 Every command takes `--since` and `--until` (`15m`, `2h`, `3d`, an ISO date or time, or epoch ms; `--start`/`--end` work too) and `--profile` and `--region`. Every command has `--help`, and an unknown flag fails with exit code 2 and the valid flags.
 
+## Known limits
+
+These are deliberate choices, not bugs:
+
+- **Bare integer latencies are nanoseconds.** A number alone does not say its unit, and a fast Go service overlaps a slow Node one, so the tool does not guess. A service that logs `duration: 245` in milliseconds needs `--latency-unit ms` (the output hints at it).
+- **Redaction errs on the side of hiding.** Any dotted quad after a space (`version 1.2.3.4`) is hidden as an IP, and a 15 or 16 digit number that passes the card check is hidden as a card under any key. A real IP or card looks the same. Use `--raw` when you need them.
+- **Server-side filters cover the usual spellings.** `errors`, `routes --errors-only` and `--grep` let CloudWatch filter first, for speed. A level or status written in an unusual form may need `search --pattern`.
+
 ## Development
 
 ```sh
 npm ci
-npm run check        # build, skill and bundle freshness, 67 tests (against a fake aws CLI)
+npm run check        # build, skill and bundle freshness, 68 tests (against a fake aws CLI)
 npx -y axi-axi validate "node dist/bin/cloudwatch-logs-axi.js" --dir .
 ```
 
