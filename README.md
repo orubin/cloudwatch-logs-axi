@@ -30,7 +30,23 @@ How it works:
 ## Benchmark
 
 <!-- bench:start -->
-Results are being collected.
+The same headless Claude Code agent (Sonnet 5.5) answered 3 questions about a real service's logs, 3 times with the plugin and 3 times without. The logs were a fixed 10-hour window of a production-style Kubernetes service on a dev account: 123 MB of `filter-log-events` JSON, with every line inside a fluent-bit envelope. Both conditions got the identical prompt, the same tools, and the same AWS login with read-only use. The only difference was `--plugin-dir`. The right answers were computed beforehand by a separate script that used the raw `aws` CLI.
+
+| Question (3 runs each) | Correct: without / with | Cost per question | Tokens read | Time |
+| --- | --- | --- | --- | --- |
+| Which routes returned 4xx/5xx, how many (72,838 requests) | 100% / 100% | $0.105 / **$0.071** (-32%) | 145k / **93k** | 46s / **62s** |
+| ERROR lines grouped by cause (138 lines) | 100% / 100% | $0.059 / **$0.056** (-7%) | 83k / **90k** | 16s / **14s** |
+| When one error cause started and stopped | 100% / 100% | $0.048 / **$0.055** (+16%) | 59k / **91k** | 16s / **14s** |
+| **All 18 runs** | 100% / 100% | $0.071 / **$0.061** (-14%) | 95k / **91k** (-4%) | 26s / **30s** (+15%) |
+
+The plain result is that this plugin helps less than the other two.
+
+- **Both conditions got every answer right.** A capable agent with the `aws` CLI is a strong baseline for logs, because CloudWatch filters on the server.
+- **The plugin is cheaper on the aggregate question and slower.** For "which routes fail", the agent without the plugin wrote a narrow server-side filter for error lines and counted a few hundred of them. `routes` reads every request in the window (72,838 lines in about 60 s) so it can also report totals and p50/p95 latency. That cost 32% less and used 36% fewer tokens, but took longer.
+- **It's about even on the narrow questions.** For causes and timelines, loading the skill and reading `--help` costs the plugin agent about two extra turns, as much as it saves.
+- **Where it should matter most, this benchmark doesn't measure.** Every answer here was a count. The redaction (no emails, IDs or tokens in the transcript) and the unwrapped, readable lines matter most when an agent reads raw lines, as in `request` and `search`. Those questions are harder to grade automatically and are not in this benchmark.
+
+An earlier run of this benchmark was thrown away: its prompt told agents to "work only from the files" while giving them none, so most runs never queried AWS. Measured on 08.12.2026 with Claude Code 2.1.339.
 <!-- bench:end -->
 
 ## Quick start
