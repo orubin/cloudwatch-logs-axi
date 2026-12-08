@@ -65,6 +65,26 @@ describe("redaction", () => {
     expect(redactValue("valid", 123456789)).toBe(123456789);
   });
 
+  it("fixes the final review: key rule in text, digit strings, impossible dates", () => {
+    expect(redactText("private_key=abc tokenCount=5 passengers=3 passive=true")).toBe("private_key=<secret> tokenCount=5 passengers=3 passive=true");
+    expect(redactValue("latency", "123456789")).toBe("123456789");
+    expect(redactValue("orderId", "123456789")).toBe("123456789");
+    expect(redactValue("resident_id", "123456782")).toBe("<id-number>");
+    expect(redactValue("contact", "0501234567")).toBe("<phone>");
+    expect(parseTime("2026-02-30", 0)).toBeUndefined();
+    expect(parseTime("2026-02-28T10:00", 0)).toBe(Date.parse("2026-02-28T10:00Z"));
+  });
+
+  it("folds redacted path ids into one route", () => {
+    const lines = ["/api/v1/residents/123456782", "/api/v1/residents/42"].map((path) => parseEvent(envelope({ method: "GET", path, status: 200 })));
+    expect(routeStats(lines).map((s) => [s.route, s.count])).toEqual([["GET /api/v1/residents/:id", 2]]);
+  });
+
+  it("gives digit-string latencies the same unit and hint as numbers", () => {
+    const lines = ["250", "300"].map((d) => parseEvent(envelope({ method: "GET", path: "/a", status: 200, duration: d })));
+    expect([...bareLatencyMax(lines)]).toEqual([["duration", 300]]);
+  });
+
   it("keeps 9-digit numbers that are not ids, like latencies", () => {
     expect(redactValue("latency", 123456789)).toBe(123456789);
     expect(redactValue("resident_id", 123456782)).toBe("<id-number>");

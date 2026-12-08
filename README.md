@@ -142,7 +142,7 @@ These are deliberate choices, not bugs:
 
 ```sh
 npm ci
-npm run check        # build, skill and bundle freshness, 68 tests (against a fake aws CLI)
+npm run check        # build, skill and bundle freshness, 72 tests (against a fake aws CLI)
 npx -y axi-axi validate "node dist/bin/cloudwatch-logs-axi.js" --dir .
 ```
 

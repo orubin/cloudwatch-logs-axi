@@ -195,6 +195,12 @@ describe("speed", () => {
     expect(r.calls.every((c) => !c.includes("--filter-pattern"))).toBe(true);
   });
 
+  it("search keeps --grep local for a slash, which JSON may escape", () => {
+    const r = run(["search", G, "--since", "2h", "--grep", "v1/orders"]);
+    expect(r.calls.every((c) => !c.includes("--filter-pattern"))).toBe(true);
+    expect(r.out).toMatch(/[1-9]\d* of \d+ matching lines/);
+  });
+
   it("keeps a short window in one call", () => {
     const r = run(["routes", G, "--since", "20m"]);
     expect(r.calls.filter((c) => c[1] === "filter-log-events")).toHaveLength(1);
@@ -270,7 +276,7 @@ describe("review v0.2.0 fixes", () => {
 
 describe("AXI contract", () => {
   it("prints the bare version", () => {
-    for (const f of ["--version", "-v", "-V"]) expect(run([f]).out.trim()).toBe("0.2.3");
+    for (const f of ["--version", "-v", "-V"]) expect(run([f]).out.trim()).toBe("0.2.4");
   });
 
   it("fails loud on an unknown flag (exit 2), listing valid ones", () => {

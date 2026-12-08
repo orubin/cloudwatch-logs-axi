@@ -141,15 +141,17 @@ const PERSON_ID_KEY = /^(id|tz|ssn|idnumber|nationalid|teudatzehut|personid|user
 
 const normKey = (k: string) => k.toLowerCase().replace(/[_.-]/g, "");
 
-// `password=...`, `access_token: ...`, `Authorization: Token ...` inside plain text and logfmt lines.
-// `password=...`, `aws_secret_access_key=...`, `"token": "..."`, `{'password': '...'}`, `Authorization: Token ...`
-// inside plain text, logfmt and JSON-in-text.
-const SECRET_PAIR = /(["']?)\b([\w.-]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api[_-]?key|session(?:id)?|credentials?)[\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+)/gi;
+// `key=value`, `key: value`, `"key": "value"` and `{'key': 'value'}` in plain text, logfmt and JSON-in-text.
+// The key is judged by the same rule as JSON field names (SECRET_KEY), so private_key=... is hidden and
+// tokenCount=5 or passive=true stay.
+const KEY_VALUE = /(["']?)\b([A-Za-z_][\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+)/g;
 // Credentials inside URLs: postgres://user:secret@host -> postgres://user:<secret>@host.
 const URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi;
 
 export function redactText(text: string): string {
-  let out = text.replace(URL_CREDENTIALS, "$1<secret>@").replace(SECRET_PAIR, "$1$2$1$3<secret>");
+  let out = text
+    .replace(URL_CREDENTIALS, "$1<secret>@")
+    .replace(KEY_VALUE, (m, q: string, key: string, sep: string) => (SECRET_KEY.test(normKey(key)) ? `${q}${key}${q}${sep}<secret>` : m));
   for (const [re, repl] of RULES) out = out.replace(re, repl);
   return out.replace(CARD, (m) => (luhn(m.replace(/\D/g, "")) ? "<card>" : m));
 }
@@ -158,6 +160,11 @@ export function redactValue(key: string, v: unknown): unknown {
   const k = normKey(key);
   if (k && SECRET_KEY.test(k)) return "<secret>";
   if (k && PERSONAL_KEY.test(k)) return "<personal>";
+  // A digit-only string is a number sent as text: a 9-digit one is an id only under a person-id key.
+  if (typeof v === "string" && /^\d+$/.test(v) && !PERSON_ID_KEY.test(k)) {
+    const red = redactText(v);
+    return red === "<id-number>" ? v : red;
+  }
   if (typeof v === "string") return redactText(v);
   // An ID or card number sent as a JSON number gets the same rules as text.
   if (typeof v === "number" && Number.isInteger(v)) {
@@ -264,7 +271,7 @@ export function normalizeRoute(path: string): string {
   return (path.split("?")[0] ?? "")
     .split("/")
     .map((seg) =>
-      /^\d+$/.test(seg) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(seg) || /^[0-9a-f]{16,}$/i.test(seg) || /^[A-Z]{1,4}\d{6,}$/.test(seg)
+      /^\d+$/.test(seg) || /^<[a-z-]+>$/.test(seg) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(seg) || /^[0-9a-f]{16,}$/i.test(seg) || /^[A-Z]{1,4}\d{6,}$/.test(seg)
         ? ":id"
         : seg,
     )
@@ -310,8 +317,9 @@ export function bareLatencyMax(lines: LogLine[]): Map<string, number> {
   const max = new Map<string, number>();
   for (const l of lines) {
     for (const [k, v] of Object.entries(l.fields)) {
-      if (!BARE_LATENCY_KEYS.includes(k.toLowerCase()) || typeof v !== "number" || !Number.isInteger(v)) continue;
-      max.set(k, Math.max(max.get(k) ?? 0, v));
+      const n = typeof v === "string" && /^\d+$/.test(v) ? Number(v) : v;
+      if (!BARE_LATENCY_KEYS.includes(k.toLowerCase()) || typeof n !== "number" || !Number.isInteger(n)) continue;
+      max.set(k, Math.max(max.get(k) ?? 0, n));
     }
   }
   return max;
@@ -366,6 +374,10 @@ export function parseTime(v: string, now = Date.now()): number | undefined {
   // Only real dates: Date.parse("5") or Date.parse("2024") would silently mean years ago.
   const iso = v.trim();
   if (!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(iso)) return undefined;
+  // Date.parse rolls 2026-02-30 over to March 2: reject dates that do not exist.
+  const [y, mo, d] = iso.slice(0, 10).split("-").map(Number);
+  const day = new Date(Date.UTC(y, mo - 1, d));
+  if (day.getUTCMonth() !== mo - 1 || day.getUTCDate() !== d) return undefined;
   // A date-time without a zone is UTC, as the output labels say (Date.parse would read it as local time).
   const withT = iso.replace(" ", "T");
   const t = Date.parse(/T/.test(withT) && !/(Z|[+-]\d{2}:?\d{2})$/.test(withT) ? `${withT}Z` : withT);

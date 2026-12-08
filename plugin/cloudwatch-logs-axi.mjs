@@ -21,7 +21,7 @@ var VERSION;
 var init_version = __esm({
   "src/version.ts"() {
     "use strict";
-    VERSION = "0.2.3";
+    VERSION = "0.2.4";
   }
 });
 
@@ -1385,7 +1385,7 @@ function luhn(digits) {
   return sum % 10 === 0;
 }
 function redactText(text) {
-  let out = text.replace(URL_CREDENTIALS, "$1<secret>@").replace(SECRET_PAIR, "$1$2$1$3<secret>");
+  let out = text.replace(URL_CREDENTIALS, "$1<secret>@").replace(KEY_VALUE, (m, q, key, sep) => SECRET_KEY.test(normKey(key)) ? `${q}${key}${q}${sep}<secret>` : m);
   for (const [re, repl] of RULES) out = out.replace(re, repl);
   return out.replace(CARD, (m) => luhn(m.replace(/\D/g, "")) ? "<card>" : m);
 }
@@ -1393,6 +1393,10 @@ function redactValue(key, v) {
   const k = normKey(key);
   if (k && SECRET_KEY.test(k)) return "<secret>";
   if (k && PERSONAL_KEY.test(k)) return "<personal>";
+  if (typeof v === "string" && /^\d+$/.test(v) && !PERSON_ID_KEY.test(k)) {
+    const red = redactText(v);
+    return red === "<id-number>" ? v : red;
+  }
   if (typeof v === "string") return redactText(v);
   if (typeof v === "number" && Number.isInteger(v)) {
     const str2 = String(v);
@@ -1449,7 +1453,7 @@ function pick(fields, keys, type) {
 }
 function normalizeRoute(path) {
   return (path.split("?")[0] ?? "").split("/").map(
-    (seg) => /^\d+$/.test(seg) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(seg) || /^[0-9a-f]{16,}$/i.test(seg) || /^[A-Z]{1,4}\d{6,}$/.test(seg) ? ":id" : seg
+    (seg) => /^\d+$/.test(seg) || /^<[a-z-]+>$/.test(seg) || /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(seg) || /^[0-9a-f]{16,}$/i.test(seg) || /^[A-Z]{1,4}\d{6,}$/.test(seg) ? ":id" : seg
   ).join("/");
 }
 function latencyMs(key, v, unit) {
@@ -1476,8 +1480,9 @@ function bareLatencyMax(lines) {
   const max = /* @__PURE__ */ new Map();
   for (const l of lines) {
     for (const [k, v] of Object.entries(l.fields)) {
-      if (!BARE_LATENCY_KEYS.includes(k.toLowerCase()) || typeof v !== "number" || !Number.isInteger(v)) continue;
-      max.set(k, Math.max(max.get(k) ?? 0, v));
+      const n = typeof v === "string" && /^\d+$/.test(v) ? Number(v) : v;
+      if (!BARE_LATENCY_KEYS.includes(k.toLowerCase()) || typeof n !== "number" || !Number.isInteger(n)) continue;
+      max.set(k, Math.max(max.get(k) ?? 0, n));
     }
   }
   return max;
@@ -1521,11 +1526,14 @@ function parseTime(v, now = Date.now()) {
   if (/^\d{13}$/.test(v)) return Number(v);
   const iso = v.trim();
   if (!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(iso)) return void 0;
+  const [y, mo, d] = iso.slice(0, 10).split("-").map(Number);
+  const day = new Date(Date.UTC(y, mo - 1, d));
+  if (day.getUTCMonth() !== mo - 1 || day.getUTCDate() !== d) return void 0;
   const withT = iso.replace(" ", "T");
   const t = Date.parse(/T/.test(withT) && !/(Z|[+-]\d{2}:?\d{2})$/.test(withT) ? `${withT}Z` : withT);
   return Number.isNaN(t) ? void 0 : t;
 }
-var LEVEL_KEYS, MSG_KEYS, TIME_KEYS, RULES, CARD, SECRET_KEY, PERSONAL_KEY, PERSON_ID_KEY, normKey, SECRET_PAIR, URL_CREDENTIALS, PATH_KEYS, STATUS_KEYS, METHOD_KEYS, BARE_LATENCY_KEYS, LATENCY_KEYS;
+var LEVEL_KEYS, MSG_KEYS, TIME_KEYS, RULES, CARD, SECRET_KEY, PERSONAL_KEY, PERSON_ID_KEY, normKey, KEY_VALUE, URL_CREDENTIALS, PATH_KEYS, STATUS_KEYS, METHOD_KEYS, BARE_LATENCY_KEYS, LATENCY_KEYS;
 var init_logs = __esm({
   "src/logs.ts"() {
     "use strict";
@@ -1552,7 +1560,7 @@ var init_logs = __esm({
     PERSONAL_KEY = /^(email|phone|phonenumber|mobile|idnumber|nationalid|tz|teudatzehut|ssn|passport|passportnumber|firstname|lastname|fullname|customername|patientname|residentname|address|birthdate|dateofbirth|dob|ip|ipaddress|clientip|remoteaddr|remoteip|xforwardedfor|xrealip|userip)$|(email|emailaddress|phone|phonenumber|mobile|homeaddress|streetaddress|address|birthdate|dateofbirth)$/;
     PERSON_ID_KEY = /^(id|tz|ssn|idnumber|nationalid|teudatzehut|personid|userid|customerid|patientid|residentid|passport|passportnumber|phone|mobile|phonenumber)$/;
     normKey = (k) => k.toLowerCase().replace(/[_.-]/g, "");
-    SECRET_PAIR = /(["']?)\b([\w.-]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api[_-]?key|session(?:id)?|credentials?)[\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+)/gi;
+    KEY_VALUE = /(["']?)\b([A-Za-z_][\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+)/g;
     URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi;
     PATH_KEYS = ["path", "route", "uri", "url", "endpoint"];
     STATUS_KEYS = ["status", "status_code", "statuscode", "code", "http_status"];
@@ -1753,7 +1761,7 @@ ${compact}
 ${l.msg} ${l.text ?? ""} ${fieldsText(l.fields, 1e5)}`.toLowerCase();
 }
 function grepPattern(text) {
-  if (!/^[A-Za-z0-9 _./-]{3,80}$/.test(text)) return void 0;
+  if (!/^[A-Za-z0-9 _.-]{3,80}$/.test(text)) return void 0;
   const body = [...text].map((c) => /[a-zA-Z]/.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : /[.]/.test(c) ? "\\." : c).join("");
   return `%${body}%`;
 }

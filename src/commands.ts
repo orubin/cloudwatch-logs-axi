@@ -279,9 +279,9 @@ function grepHaystack(e: RawEvent): string {
 
 /** `token failed` -> `%[tT][oO][kK][eE][nN] [fF]...%` (CloudWatch regex patterns are case-sensitive), or undefined if not plain words. */
 export function grepPattern(text: string): string | undefined {
-  // ASCII only: non-ASCII text (Hebrew, accents) may sit as \u escapes in the raw envelope, which a regex on
-  // the raw message would miss, so it keeps the exact local scan.
-  if (!/^[A-Za-z0-9 _./-]{3,80}$/.test(text)) return undefined;
+  // ASCII letters, digits, space, dot, dash and underscore only: anything JSON may escape in the raw envelope
+  // (non-ASCII as \u, "/" as \/, quotes) would make a regex on the raw message miss lines, so it scans locally.
+  if (!/^[A-Za-z0-9 _.-]{3,80}$/.test(text)) return undefined;
   const body = [...text].map((c) => (/[a-zA-Z]/.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : /[.]/.test(c) ? "\\." : c)).join("");
   return `%${body}%`;
 }
