@@ -56,6 +56,15 @@ describe("redaction", () => {
     }
   });
 
+  it("avoids the second-round false positives and misses", () => {
+    expect(redactText("node v20.11.1.0 at 1.2.3.4")).toBe("node v20.11.1.0 at <ip>");
+    expect(redactText("count +12345678 and +2 1000000")).toBe("count +12345678 and +2 1000000");
+    expect(redactText("call 050.123.4567")).toBe("call <phone>");
+    expect(redactValue("amount", 4111111111111111)).toBe("<card>");
+    expect(redactValue("orderId", 123456789)).toBe(123456789);
+    expect(redactValue("valid", 123456789)).toBe(123456789);
+  });
+
   it("keeps 9-digit numbers that are not ids, like latencies", () => {
     expect(redactValue("latency", 123456789)).toBe(123456789);
     expect(redactValue("resident_id", 123456782)).toBe("<id-number>");
@@ -133,6 +142,16 @@ describe("routes", () => {
     expect(routeStats(go)[0].latencies).toEqual([0.08, 0.09, 5]);
     const node = [12, 140, 900].map((ms) => parseEvent(envelope({ method: "GET", path: "/a", status: 200, duration: ms })));
     expect(routeStats(node)[0].latencies).toEqual([12, 140, 900]);
+  });
+
+  it("judges each latency field on its own: a large ns field does not flip a ms field", () => {
+    const lines = [
+      parseEvent(envelope({ method: "GET", path: "/a", status: 200, latency: 123_456_789 })),
+      parseEvent(envelope({ method: "GET", path: "/b", status: 200, duration: 245 })),
+    ];
+    const stats = Object.fromEntries(routeStats(lines).map((s) => [s.route, s.latencies]));
+    expect(stats["GET /a"]).toEqual([123.456789]);
+    expect(stats["GET /b"]).toEqual([245]);
   });
 
   it("never lets one large value change the unit of the others", () => {

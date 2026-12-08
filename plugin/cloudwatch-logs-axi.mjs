@@ -21,7 +21,7 @@ var VERSION;
 var init_version = __esm({
   "src/version.ts"() {
     "use strict";
-    VERSION = "0.2.1";
+    VERSION = "0.2.2";
   }
 });
 
@@ -1394,9 +1394,14 @@ function redactValue(key, v) {
   if (k && SECRET_KEY.test(k)) return "<secret>";
   if (k && PERSONAL_KEY.test(k)) return "<personal>";
   if (typeof v === "string") return redactText(v);
-  if (typeof v === "number" && Number.isInteger(v) && NUMERIC_ID_KEY.test(k)) {
-    const red = redactText(String(v));
-    return red === String(v) ? v : red;
+  if (typeof v === "number" && Number.isInteger(v)) {
+    const str2 = String(v);
+    if (/^\d{15,16}$/.test(str2) && luhn(str2)) return "<card>";
+    if (PERSON_ID_KEY.test(k)) {
+      const red = redactText(str2);
+      return red === str2 ? v : red;
+    }
+    return v;
   }
   if (Array.isArray(v)) return v.map((x) => redactValue("", x));
   if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k2, x]) => [k2, redactValue(k2, x)]));
@@ -1464,21 +1469,25 @@ function latencyMs(key, v, unit) {
   }
   return Number.isInteger(v) ? v * factor.ns : v;
 }
-function bareIntegerUnit(lines) {
-  let max = 0;
-  let seen = false;
+function bareIntegerUnits(lines) {
+  const values = /* @__PURE__ */ new Map();
   for (const l of lines) {
     for (const [k, v] of Object.entries(l.fields)) {
       if (!BARE_LATENCY_KEYS.includes(k.toLowerCase()) || typeof v !== "number" || !Number.isInteger(v)) continue;
-      seen = true;
-      max = Math.max(max, v);
+      const list = values.get(k) ?? [];
+      list.push(v);
+      values.set(k, list);
     }
   }
-  return seen && max < 1e5 ? "ms" : "ns";
+  return new Map([...values].map(([k, list]) => [k, (percentile(list, 50) ?? 0) >= 1e5 || Math.max(...list) >= 1e6 ? "ns" : "ms"]));
+}
+function describeUnits(units) {
+  if (!units.size) return "";
+  return [...units].map(([k, u]) => `${k} read as ${u === "ns" ? "nanoseconds (Go time.Duration)" : "milliseconds"}`).join(", ");
 }
 function routeStats(lines, unit) {
   const map = /* @__PURE__ */ new Map();
-  const bare = bareIntegerUnit(lines);
+  const bare = bareIntegerUnits(lines);
   for (const l of lines) {
     const path = pick(l.fields, PATH_KEYS, "string");
     const status = Number(pick(l.fields, STATUS_KEYS, "number"));
@@ -1496,7 +1505,7 @@ function routeStats(lines, unit) {
     const latKey = Object.keys(l.fields).find((k) => LATENCY_KEYS.includes(k.toLowerCase()));
     const raw = latKey === void 0 ? void 0 : l.fields[latKey];
     const bareInt = latKey !== void 0 && BARE_LATENCY_KEYS.includes(latKey.toLowerCase()) && typeof raw === "number" && Number.isInteger(raw);
-    const ms = latKey === void 0 ? void 0 : latencyMs(latKey, raw, unit ?? (bareInt ? bare : void 0));
+    const ms = latKey === void 0 ? void 0 : latencyMs(latKey, raw, unit ?? (bareInt ? bare.get(latKey) : void 0));
     if (ms !== void 0) s.latencies.push(ms);
   }
   return [...map.values()];
@@ -1516,7 +1525,7 @@ function parseTime(v, now = Date.now()) {
   const t = Date.parse(/T/.test(withT) && !/(Z|[+-]\d{2}:?\d{2})$/.test(withT) ? `${withT}Z` : withT);
   return Number.isNaN(t) ? void 0 : t;
 }
-var LEVEL_KEYS, MSG_KEYS, TIME_KEYS, RULES, CARD, SECRET_KEY, PERSONAL_KEY, NUMERIC_ID_KEY, normKey, SECRET_PAIR, URL_CREDENTIALS, PATH_KEYS, STATUS_KEYS, METHOD_KEYS, BARE_LATENCY_KEYS, LATENCY_KEYS;
+var LEVEL_KEYS, MSG_KEYS, TIME_KEYS, RULES, CARD, SECRET_KEY, PERSONAL_KEY, PERSON_ID_KEY, normKey, SECRET_PAIR, URL_CREDENTIALS, PATH_KEYS, STATUS_KEYS, METHOD_KEYS, BARE_LATENCY_KEYS, LATENCY_KEYS;
 var init_logs = __esm({
   "src/logs.ts"() {
     "use strict";
@@ -1528,18 +1537,20 @@ var init_logs = __esm({
       [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 <token>"],
       [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "<email>"],
       // Israeli mobile and landline numbers, local or +972 form.
-      [/(?<![\d-])(?:\+972[-\s]?|0)(?:[23489]|5\d|7\d)[-\s]?\d{3}[-\s]?\d{4}(?![\d-])/g, "<phone>"],
+      [/(?<![\d-])(?:\+972[-\s.]?|0)(?:[23489]|5\d|7\d)[-\s.]?\d{3}[-\s.]?\d{4}(?![\d-])/g, "<phone>"],
       // International numbers (+1 212 555 0100, +44 20 7946 0958): a plus, a country code, then 7+ digits.
-      [/(?<![\w+])\+\d{1,3}(?:[-\s().]*\d){7,13}(?!\d)/g, "<phone>"],
+      // E.164 numbers have 10 to 15 digits in all, so shorter plus-prefixed counts stay.
+      [/(?<![\w+])\+\d(?:[-\s().]*\d){9,14}(?!\d)/g, "<phone>"],
       // 9-digit Israeli ID numbers (teudat zehut), not part of a longer number, a decimal or a time.
       [/(?<![\w.])\d{9}(?!\w|\.\d)/g, "<id-number>"],
       // IPv4 addresses (client IPs are personal data).
-      [/(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.]\d)/g, "<ip>"]
+      // Not after a letter or a dot, so version strings like v20.11.1.0 stay.
+      [/(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.]\d|\.\d)/g, "<ip>"]
     ];
     CARD = /(?<![\w.])\d(?:[ -]?\d){14,15}(?![\w.]\d)/g;
     SECRET_KEY = /^(pass|passwd|passphrase|auth|authorization|authheader|cookie|setcookie|session|sessionid|sessiontoken|credential|credentials|signature)$|(password|secret|secretkey|token|apikey|privatekey|accesskey|clientsecret)$/;
     PERSONAL_KEY = /^(email|phone|phonenumber|mobile|idnumber|nationalid|tz|teudatzehut|ssn|passport|passportnumber|firstname|lastname|fullname|customername|patientname|residentname|address|birthdate|dateofbirth|dob|ip|ipaddress|clientip|remoteaddr|remoteip|xforwardedfor|xrealip|userip)$|(email|emailaddress|phone|phonenumber|mobile|homeaddress|streetaddress|address|birthdate|dateofbirth)$/;
-    NUMERIC_ID_KEY = /(^|[^a-z])?(id|idnumber|number|num|cardnumber|card|cc|tz|ssn|phone|mobile|account)$/;
+    PERSON_ID_KEY = /^(id|tz|ssn|idnumber|nationalid|teudatzehut|personid|userid|customerid|patientid|residentid|passport|passportnumber|phone|mobile|phonenumber)$/;
     normKey = (k) => k.toLowerCase().replace(/[_.-]/g, "");
     SECRET_PAIR = /(["']?)\b([\w.-]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api[_-]?key|session(?:id)?|credentials?)[\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+)/gi;
     URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi;
@@ -1871,7 +1882,7 @@ async function errors(args) {
   const w = windowFrom(p, "1h");
   const scan = num(p, "scan", 2e5);
   const levels = bool(p, "warn") ? ["ERROR", "WARN"] : ["ERROR"];
-  const pattern = bool(p, "warn") ? "?ERROR ?error ?Error ?err ?WARN ?warn ?Warn ?panic ?PANIC ?Panic ?FATAL ?fatal ?Fatal ?Exception ?Traceback ?CRITICAL ?critical ?Critical" : "?ERROR ?error ?Error ?err ?panic ?PANIC ?Panic ?FATAL ?fatal ?Fatal ?Exception ?Traceback ?CRITICAL ?critical ?Critical";
+  const pattern = bool(p, "warn") ? "?ERROR ?error ?Error ?ERR ?err ?WARN ?warn ?Warn ?panic ?PANIC ?Panic ?FATAL ?fatal ?Fatal ?Exception ?Traceback ?CRITICAL ?critical ?Critical" : "?ERROR ?error ?Error ?ERR ?err ?panic ?PANIC ?Panic ?FATAL ?fatal ?Fatal ?Exception ?Traceback ?CRITICAL ?critical ?Critical";
   const lines = [];
   const { capped } = await scanEvents(group, w, pattern, scan, o, (batch) => {
     for (const e of batch) {
@@ -1894,9 +1905,9 @@ async function errors(args) {
       sources: g.sources.size,
       cause: g.key
     })),
-    example: row(gs[0].example, false)
+    example: row(gs[0].example, bool(p, "full"))
   };
-  const help = [`Run \`${cmd()} search ${group} --level ERROR --grep "<words from a cause>"\` for the lines of one group`];
+  const help = [...fullHint(`${cmd()} errors ${group} ...`), `Run \`${cmd()} search ${group} --level ERROR --grep "<words from a cause>"\` for the lines of one group`];
   if (gs.length > limit) help.push(`Run with \`--limit ${gs.length}\` for all groups`);
   out.help = help;
   return out;
@@ -1952,7 +1963,7 @@ async function routes(args) {
     window: w.label,
     count: `${total} requests on ${plural(stats.length, "route")}, ${stats.reduce((n, s) => n + s.s5xx, 0)} 5xx, ${stats.reduce((n, s) => n + s.s4xx, 0)} 4xx${capped ? ` (PARTIAL: stopped after ${scan} lines; narrow the window, raise --scan, or exclude noise like --pattern '"status" -"health"')` : ""}`,
     routes: stats.slice(0, limit).map((s) => ({ route: s.route, count: s.count, http5xx: s.s5xx, http4xx: s.s4xx, p50_ms: ms(percentile(s.latencies, 50)), p95_ms: ms(percentile(s.latencies, 95)) })),
-    latency_unit: unit ? `${unit} (--latency-unit)` : `bare integers read as ${bareIntegerUnit(lines) === "ns" ? "nanoseconds (Go time.Duration)" : "milliseconds"}; pass --latency-unit if wrong`
+    latency_unit: unit ? `${unit} (--latency-unit)` : `${describeUnits(bareIntegerUnits(lines)) || "units taken from the field names"}; pass --latency-unit if wrong`
   };
   const help = [];
   if (stats.length > limit) help.push(`Run with \`--limit ${stats.length}\` for every route`);
@@ -1987,9 +1998,9 @@ var init_commands = __esm({
       },
       errors: {
         name: "errors",
-        flags: { ...TIME_FLAGS, warn: "boolean", limit: "number", scan: "number", raw: "boolean", ...AWS_FLAGS },
+        flags: { ...TIME_FLAGS, warn: "boolean", limit: "number", scan: "number", raw: "boolean", full: "boolean", ...AWS_FLAGS },
         maxPositionals: 1,
-        usage: `${BIN} errors <log-group> [--since 1h] [--until <time>] [--warn] [--limit <n>] [--scan <n>] [--raw]`
+        usage: `${BIN} errors <log-group> [--since 1h] [--until <time>] [--warn] [--limit <n>] [--scan <n>] [--raw] [--full]`
       },
       routes: {
         name: "routes",
@@ -2069,13 +2080,14 @@ examples:
 `,
       errors: `usage: ${BIN} errors <log-group> [flags]
 ERROR lines (WARN too with --warn) grouped by cause: message plus the error field, numbers and ids normalized.
-flags[8]:
+flags[9]:
   --since <time>     15m, 2h, 3d, an ISO date or time (2026-01-05, 2026-01-05T10:00:00Z) or epoch ms (default 1h); also --start, --start-time
   --until <time>     end of the window (default now)
   --warn             include WARN lines
   --limit <n>        groups to show (default 15)
   --scan <n>         candidate lines to read at most (default 200000, paged)
   --raw              do not redact
+  --full             do not truncate the example line
 ${AWS}
 examples:
   ${BIN} errors /aws/containers/orders --since 6h
@@ -2095,7 +2107,7 @@ examples:
 `,
       routes: `usage: ${BIN} routes <log-group> [flags]
 Aggregates request log lines that carry a path and a status (and a latency, if any) per method and route; ids in paths become :id.
-Latency: a key ending in _ms/_us/_ns/_s says its unit; a bare integer is nanoseconds (Go time.Duration), a bare fraction is ms; "12ms" / "1.5s" strings carry their unit; --latency-unit overrides.
+Latency: a key ending in _ms/_us/_ns/_s says its unit; a bare integer field is read as nanoseconds (Go time.Duration) when its median is 100,000 or more or a value reaches 1,000,000, else as ms; a bare fraction is ms; "12ms" / "1.5s" strings carry their unit; --latency-unit overrides.
 flags[11]:
   --since <time>     default 1h
   --until <time>     default now

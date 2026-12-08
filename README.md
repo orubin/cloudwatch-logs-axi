@@ -23,7 +23,7 @@ Ten hours of one busy service is easily 100 MB of `filter-log-events` JSON, and 
 How it works:
 
 - **Read-only.** It calls only `sts get-caller-identity`, `logs describe-log-groups` and `logs filter-log-events`, through your `aws` CLI and its login. A test fails if any other call appears.
-- **Redacted by default.** Emails, phone numbers (Israeli and international), Israeli ID numbers, card numbers (Luhn-checked), IPv4 addresses, JWTs, bearer tokens, passwords in URLs, `password=` / `"token": "..."` style pairs, and fields named like secrets or personal data (`home_address`, `dateOfBirth`, `client_ip` and more) never reach the agent. Names that only contain such a word (`tokenCount`, `className`) and numbers under non-id keys (latencies, counts) stay readable. Use `--raw` only when you must.
+- **Redacted by default.** Emails, phone numbers (Israeli and international), Israeli ID numbers, card numbers (Luhn-checked), IPv4 addresses, JWTs, bearer tokens, passwords in URLs, `password=` / `"token": "..."` style pairs, and fields named like secrets or personal data (`home_address`, `dateOfBirth`, `client_ip` and more) never reach the agent. Names that only contain such a word (`tokenCount`, `className`), version strings, and 9-digit numbers under non-person keys (latencies, `orderId`) stay readable. Use `--raw` only when you must.
 - **Kubernetes-aware.** fluent-bit and fluentd envelopes are unwrapped to the app's own JSON line, and the pod becomes the source. Lambda and ECS stream names are shortened the same way.
 - **Whole windows.** Scans page through `filter-log-events`, so `routes` counts every request in a long window, and anything cut short is marked PARTIAL.
 
@@ -117,7 +117,7 @@ routes[3]{route,count,http5xx,http4xx,p50_ms,p95_ms}:
   "GET /api/v1/orders/:id",10,0,0,5.5,5.9
 ```
 
-Ids in paths become `:id`, so `/orders/123` and `/orders/456` count as one route. Latency: a key ending in `_ms`, `_us`, `_ns` or `_s` states its unit. A bare integer is Go's `time.Duration` in nanoseconds, and a bare fraction is milliseconds. `--latency-unit` overrides both.
+Ids in paths become `:id`, so `/orders/123` and `/orders/456` count as one route. Latency: a key ending in `_ms`, `_us`, `_ns` or `_s` states its unit. A bare integer field is read as Go's `time.Duration` in nanoseconds when its median is 100,000 or more (or any value reaches 1,000,000), otherwise as milliseconds, and `routes` says which it assumed. A bare fraction is milliseconds. `--latency-unit` overrides both.
 
 | Command | What it answers |
 | --- | --- |
@@ -134,7 +134,7 @@ Every command takes `--since` and `--until` (`15m`, `2h`, `3d`, an ISO date or t
 
 ```sh
 npm ci
-npm run check        # build, skill and bundle freshness, 65 tests (against a fake aws CLI)
+npm run check        # build, skill and bundle freshness, 67 tests (against a fake aws CLI)
 npx -y axi-axi validate "node dist/bin/cloudwatch-logs-axi.js" --dir .
 ```
 

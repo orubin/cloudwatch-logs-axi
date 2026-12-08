@@ -253,7 +253,7 @@ describe("review v0.2.0 fixes", () => {
   });
 
   it("states the latency unit it assumed", () => {
-    expect(run(["routes", G, "--since", "2h"]).out).toMatch(/latency_unit: "?bare integers read as nanoseconds/);
+    expect(run(["routes", G, "--since", "2h"]).out).toMatch(/latency_unit: "?latency read as nanoseconds \(Go time\.Duration\)/);
   });
 
   it("answers --version about as fast as node starts", () => {
@@ -270,7 +270,7 @@ describe("review v0.2.0 fixes", () => {
 
 describe("AXI contract", () => {
   it("prints the bare version", () => {
-    for (const f of ["--version", "-v", "-V"]) expect(run([f]).out.trim()).toBe("0.2.1");
+    for (const f of ["--version", "-v", "-V"]) expect(run([f]).out.trim()).toBe("0.2.2");
   });
 
   it("fails loud on an unknown flag (exit 2), listing valid ones", () => {

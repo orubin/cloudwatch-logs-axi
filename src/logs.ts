@@ -107,13 +107,15 @@ const RULES: [RegExp, string][] = [
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 <token>"],
   [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "<email>"],
   // Israeli mobile and landline numbers, local or +972 form.
-  [/(?<![\d-])(?:\+972[-\s]?|0)(?:[23489]|5\d|7\d)[-\s]?\d{3}[-\s]?\d{4}(?![\d-])/g, "<phone>"],
+  [/(?<![\d-])(?:\+972[-\s.]?|0)(?:[23489]|5\d|7\d)[-\s.]?\d{3}[-\s.]?\d{4}(?![\d-])/g, "<phone>"],
   // International numbers (+1 212 555 0100, +44 20 7946 0958): a plus, a country code, then 7+ digits.
-  [/(?<![\w+])\+\d{1,3}(?:[-\s().]*\d){7,13}(?!\d)/g, "<phone>"],
+  // E.164 numbers have 10 to 15 digits in all, so shorter plus-prefixed counts stay.
+  [/(?<![\w+])\+\d(?:[-\s().]*\d){9,14}(?!\d)/g, "<phone>"],
   // 9-digit Israeli ID numbers (teudat zehut), not part of a longer number, a decimal or a time.
   [/(?<![\w.])\d{9}(?!\w|\.\d)/g, "<id-number>"],
   // IPv4 addresses (client IPs are personal data).
-  [/(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.]\d)/g, "<ip>"],
+  // Not after a letter or a dot, so version strings like v20.11.1.0 stay.
+  [/(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.]\d|\.\d)/g, "<ip>"],
 ];
 
 // Card numbers: 15 or 16 digits (spaces or dashes allowed) that pass the Luhn check, so epoch
@@ -134,8 +136,8 @@ function luhn(digits: string): boolean {
 // caught, tokenCount, customer_passengers and className are not.
 const SECRET_KEY = /^(pass|passwd|passphrase|auth|authorization|authheader|cookie|setcookie|session|sessionid|sessiontoken|credential|credentials|signature)$|(password|secret|secretkey|token|apikey|privatekey|accesskey|clientsecret)$/;
 const PERSONAL_KEY = /^(email|phone|phonenumber|mobile|idnumber|nationalid|tz|teudatzehut|ssn|passport|passportnumber|firstname|lastname|fullname|customername|patientname|residentname|address|birthdate|dateofbirth|dob|ip|ipaddress|clientip|remoteaddr|remoteip|xforwardedfor|xrealip|userip)$|(email|emailaddress|phone|phonenumber|mobile|homeaddress|streetaddress|address|birthdate|dateofbirth)$/;
-// Numbers are only checked as IDs or cards under id-like keys, so latencies, counts and sizes stay numbers.
-const NUMERIC_ID_KEY = /(^|[^a-z])?(id|idnumber|number|num|cardnumber|card|cc|tz|ssn|phone|mobile|account)$/;
+// 9-digit numbers are personal IDs only under person-ID keys; latencies, counts, order and request ids stay.
+const PERSON_ID_KEY = /^(id|tz|ssn|idnumber|nationalid|teudatzehut|personid|userid|customerid|patientid|residentid|passport|passportnumber|phone|mobile|phonenumber)$/;
 
 const normKey = (k: string) => k.toLowerCase().replace(/[_.-]/g, "");
 
@@ -158,9 +160,15 @@ export function redactValue(key: string, v: unknown): unknown {
   if (k && PERSONAL_KEY.test(k)) return "<personal>";
   if (typeof v === "string") return redactText(v);
   // An ID or card number sent as a JSON number gets the same rules as text.
-  if (typeof v === "number" && Number.isInteger(v) && NUMERIC_ID_KEY.test(k)) {
-    const red = redactText(String(v));
-    return red === String(v) ? v : red;
+  if (typeof v === "number" && Number.isInteger(v)) {
+    const str = String(v);
+    // A card number is caught under any key (15-16 digits and a valid Luhn check).
+    if (/^\d{15,16}$/.test(str) && luhn(str)) return "<card>";
+    if (PERSON_ID_KEY.test(k)) {
+      const red = redactText(str);
+      return red === str ? v : red;
+    }
+    return v;
   }
   if (Array.isArray(v)) return v.map((x) => redactValue("", x));
   if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redactValue(k, x)]));
@@ -289,25 +297,33 @@ export function latencyMs(key: string, v: unknown, unit?: LatencyUnit): number |
 }
 
 /**
- * The unit of bare integer latency fields across the whole sample: Go's time.Duration (ns) unless every
- * value is under 100,000, which as nanoseconds would mean every request took under 0.1 ms: then ms.
+ * The unit of each bare integer latency field (latency, duration...), decided per field: Go's
+ * time.Duration in nanoseconds when the median is 100,000 or more, or when any value is 1,000,000 or
+ * more (16 minutes as ms); otherwise milliseconds. Each field is judged on its own values.
  */
-export function bareIntegerUnit(lines: LogLine[]): LatencyUnit {
-  let max = 0;
-  let seen = false;
+export function bareIntegerUnits(lines: LogLine[]): Map<string, LatencyUnit> {
+  const values = new Map<string, number[]>();
   for (const l of lines) {
     for (const [k, v] of Object.entries(l.fields)) {
       if (!BARE_LATENCY_KEYS.includes(k.toLowerCase()) || typeof v !== "number" || !Number.isInteger(v)) continue;
-      seen = true;
-      max = Math.max(max, v);
+      const list = values.get(k) ?? [];
+      list.push(v);
+      values.set(k, list);
     }
   }
-  return seen && max < 100_000 ? "ms" : "ns";
+  // ns when the median is 0.1 ms or more as ns, or when any value would be a 16-minute request as ms.
+  return new Map([...values].map(([k, list]) => [k, (percentile(list, 50) ?? 0) >= 100_000 || Math.max(...list) >= 1_000_000 ? "ns" : "ms"]));
+}
+
+/** One line for the output: which unit each bare latency field was read in. */
+export function describeUnits(units: Map<string, LatencyUnit>): string {
+  if (!units.size) return "";
+  return [...units].map(([k, u]) => `${k} read as ${u === "ns" ? "nanoseconds (Go time.Duration)" : "milliseconds"}`).join(", ");
 }
 
 export function routeStats(lines: LogLine[], unit?: LatencyUnit): RouteStat[] {
   const map = new Map<string, RouteStat>();
-  const bare = bareIntegerUnit(lines);
+  const bare = bareIntegerUnits(lines);
   for (const l of lines) {
     const path = pick(l.fields, PATH_KEYS, "string");
     const status = Number(pick(l.fields, STATUS_KEYS, "number"));
@@ -326,7 +342,7 @@ export function routeStats(lines: LogLine[], unit?: LatencyUnit): RouteStat[] {
     const raw = latKey === undefined ? undefined : l.fields[latKey];
     // Only a key that does not state its unit (latency, duration...) gets the sample-wide guess.
     const bareInt = latKey !== undefined && BARE_LATENCY_KEYS.includes(latKey.toLowerCase()) && typeof raw === "number" && Number.isInteger(raw);
-    const ms = latKey === undefined ? undefined : latencyMs(latKey, raw, unit ?? (bareInt ? bare : undefined));
+    const ms = latKey === undefined ? undefined : latencyMs(latKey, raw, unit ?? (bareInt ? bare.get(latKey) : undefined));
     if (ms !== undefined) s.latencies.push(ms);
   }
   return [...map.values()];

@@ -11,7 +11,8 @@ import {
   parseTime,
   percentile,
   routeStats,
-  bareIntegerUnit,
+  bareIntegerUnits,
+  describeUnits,
   type LatencyUnit,
   type LogLine,
   type RawEvent,
@@ -41,9 +42,9 @@ export const SPECS = {
   },
   errors: {
     name: "errors",
-    flags: { ...TIME_FLAGS, warn: "boolean", limit: "number", scan: "number", raw: "boolean", ...AWS_FLAGS },
+    flags: { ...TIME_FLAGS, warn: "boolean", limit: "number", scan: "number", raw: "boolean", full: "boolean", ...AWS_FLAGS },
     maxPositionals: 1,
-    usage: `${BIN} errors <log-group> [--since 1h] [--until <time>] [--warn] [--limit <n>] [--scan <n>] [--raw]`,
+    usage: `${BIN} errors <log-group> [--since 1h] [--until <time>] [--warn] [--limit <n>] [--scan <n>] [--raw] [--full]`,
   },
   routes: {
     name: "routes",
@@ -429,8 +430,8 @@ export async function errors(args: string[]): Promise<Out | string> {
   const levels = bool(p, "warn") ? ["ERROR", "WARN"] : ["ERROR"];
   // A broad server-side filter keeps the scan small; levels are then checked on the parsed line.
   const pattern = bool(p, "warn")
-    ? "?ERROR ?error ?Error ?err ?WARN ?warn ?Warn ?panic ?PANIC ?Panic ?FATAL ?fatal ?Fatal ?Exception ?Traceback ?CRITICAL ?critical ?Critical"
-    : "?ERROR ?error ?Error ?err ?panic ?PANIC ?Panic ?FATAL ?fatal ?Fatal ?Exception ?Traceback ?CRITICAL ?critical ?Critical";
+    ? "?ERROR ?error ?Error ?ERR ?err ?WARN ?warn ?Warn ?panic ?PANIC ?Panic ?FATAL ?fatal ?Fatal ?Exception ?Traceback ?CRITICAL ?critical ?Critical"
+    : "?ERROR ?error ?Error ?ERR ?err ?panic ?PANIC ?Panic ?FATAL ?fatal ?Fatal ?Exception ?Traceback ?CRITICAL ?critical ?Critical";
   const lines: LogLine[] = [];
   const { capped } = await scanEvents(group, w, pattern, scan, o, (batch) => {
     for (const e of batch) {
@@ -453,9 +454,9 @@ export async function errors(args: string[]): Promise<Out | string> {
       sources: g.sources.size,
       cause: g.key,
     })),
-    example: row(gs[0].example, false),
+    example: row(gs[0].example, bool(p, "full")),
   };
-  const help = [`Run \`${cmd()} search ${group} --level ERROR --grep "<words from a cause>"\` for the lines of one group`];
+  const help = [...fullHint(`${cmd()} errors ${group} ...`), `Run \`${cmd()} search ${group} --level ERROR --grep "<words from a cause>"\` for the lines of one group`];
   if (gs.length > limit) help.push(`Run with \`--limit ${gs.length}\` for all groups`);
   out.help = help;
   return out;
@@ -515,7 +516,7 @@ export async function routes(args: string[]): Promise<Out | string> {
     window: w.label,
     count: `${total} requests on ${plural(stats.length, "route")}, ${stats.reduce((n, s) => n + s.s5xx, 0)} 5xx, ${stats.reduce((n, s) => n + s.s4xx, 0)} 4xx${capped ? ` (PARTIAL: stopped after ${scan} lines; narrow the window, raise --scan, or exclude noise like --pattern '"status" -"health"')` : ""}`,
     routes: stats.slice(0, limit).map((s) => ({ route: s.route, count: s.count, http5xx: s.s5xx, http4xx: s.s4xx, p50_ms: ms(percentile(s.latencies, 50)), p95_ms: ms(percentile(s.latencies, 95)) })),
-    latency_unit: unit ? `${unit} (--latency-unit)` : `bare integers read as ${bareIntegerUnit(lines) === "ns" ? "nanoseconds (Go time.Duration)" : "milliseconds"}; pass --latency-unit if wrong`,
+    latency_unit: unit ? `${unit} (--latency-unit)` : `${describeUnits(bareIntegerUnits(lines)) || "units taken from the field names"}; pass --latency-unit if wrong`,
   };
   const help: string[] = [];
   if (stats.length > limit) help.push(`Run with \`--limit ${stats.length}\` for every route`);

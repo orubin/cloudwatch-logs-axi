@@ -1,6 +1,6 @@
 {
   "name": "cloudwatch-logs-axi",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "AXI CLI for AWS CloudWatch Logs: search, one request's story, grouped errors and per-route stats, with Kubernetes envelopes unwrapped and PII redacted, in token-efficient TOON",
   "type": "module",
   "license": "MIT",
