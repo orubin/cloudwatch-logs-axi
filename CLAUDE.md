@@ -15,3 +15,4 @@ Do not "fix" these with value-based guesses; each was tried and failed review:
 
 - Bare integer latency fields are always nanoseconds. A median or max threshold misreads fast Go services or slow ms services. `--latency-unit` and the `routes` hint cover the rest.
 - Redaction prefers hiding: dotted quads after a space are IPs, Luhn-valid 15-16 digit numbers are cards under any key. Narrowing these would let real IPs and cards through.
+- Secret key names are a finite list (src/logs.ts SECRET_KEY). Add names when found; do not switch to matching "contains", which hid tokenCount and passengers.

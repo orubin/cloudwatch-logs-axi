@@ -276,7 +276,7 @@ describe("review v0.2.0 fixes", () => {
 
 describe("AXI contract", () => {
   it("prints the bare version", () => {
-    for (const f of ["--version", "-v", "-V"]) expect(run([f]).out.trim()).toBe("0.2.5");
+    for (const f of ["--version", "-v", "-V"]) expect(run([f]).out.trim()).toBe("0.2.6");
   });
 
   it("fails loud on an unknown flag (exit 2), listing valid ones", () => {

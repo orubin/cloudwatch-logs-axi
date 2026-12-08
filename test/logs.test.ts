@@ -76,7 +76,8 @@ describe("redaction", () => {
   });
 
   it("hides pass/pwd-suffixed keys, values with spaces, and AWS key ids", () => {
-    for (const k of ["db_pass", "mysql_pwd", "apiKeyId", "signing_key"]) expect(redactValue(k, "x"), k).toBe("<secret>");
+    for (const k of ["db_pass", "mysql_pwd", "apiKeyId", "signing_key", "sid", "auth_key", "JSESSIONID", "session_key", "refresh_token"]) expect(redactValue(k, "x"), k).toBe("<secret>");
+    expect(redactText("sid=abc123 auth_key=xyz")).toBe("sid=<secret> auth_key=<secret>");
     expect(redactText("password: hunter 2")).toBe("password: <secret>");
     expect(redactText("password=hunter user=bob")).toBe("password=<secret> user=bob");
     expect(redactText("msg: login failed password=x for bob")).toBe("msg: login failed password=<secret>");

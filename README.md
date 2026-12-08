@@ -136,6 +136,7 @@ These are deliberate choices, not bugs:
 
 - **Bare integer latencies are nanoseconds.** A number alone does not say its unit, and a fast Go service overlaps a slow Node one, so the tool does not guess. A service that logs `duration: 245` in milliseconds needs `--latency-unit ms` (the output hints at it).
 - **Redaction errs on the side of hiding.** Any dotted quad after a space (`version 1.2.3.4`) is hidden as an IP, and a 15 or 16 digit number that passes the card check is hidden as a card under any key. A real IP or card looks the same. Use `--raw` when you need them.
+- **Secret names come from a list.** Keys such as `password`, `*_token`, `*_secret`, `*_key` for API, signing and private keys, `sid` and cookies are hidden, but no list is complete. An unquoted secret value with spaces is hidden up to the next `key=` or `key:` it meets, so `password=abc def:ghi` shows `def:ghi`. Quote secrets in logs, and treat the output as reduced, not clean.
 - **Server-side filters cover the usual spellings.** `errors`, `routes --errors-only` and `--grep` let CloudWatch filter first, for speed. A level or status written in an unusual form may need `search --pattern`.
 
 ## Development
