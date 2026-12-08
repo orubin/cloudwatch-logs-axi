@@ -1694,6 +1694,11 @@ async function filterEvents(group, w, pattern, max, o) {
   const events = res.events ?? [];
   return { events: events.slice(0, max), capped: events.length > max };
 }
+function grepPattern(text) {
+  if (!/^[\p{L}\p{N} _./-]{3,80}$/u.test(text)) return void 0;
+  const body = [...text].map((c) => /[a-zA-Z]/.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : /[.]/.test(c) ? "\\." : c).join("");
+  return `%${body}%`;
+}
 function requireGroup(p, spec) {
   const g = p.positionals[0];
   if (!g) throw new AxiError("a log group is required", "VALIDATION_ERROR", [`Usage: ${spec.usage}`, `Run \`${cmd()} groups\` to list them`]);
@@ -1758,7 +1763,8 @@ async function search(args) {
   const raw = bool(p, "raw");
   let lines = [];
   let matched = 0;
-  const { capped } = await scanEvents(group, w, str(p, "pattern"), num(p, "scan", 2e5), o, (batch) => {
+  const serverPattern = str(p, "pattern") ?? (grep ? grepPattern(str(p, "grep")) : void 0);
+  const { capped } = await scanEvents(group, w, serverPattern, num(p, "scan", 2e5), o, (batch) => {
     for (const e of batch) {
       if (grep && !JSON.stringify(parseEvent(e, false)).toLowerCase().includes(grep)) continue;
       const l = parseEvent(e, !raw);

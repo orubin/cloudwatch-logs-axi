@@ -182,6 +182,19 @@ describe("speed", () => {
     expect(r.out).toContain("53 requests on 3 routes");
   });
 
+  it("search sends plain-word --grep to CloudWatch as a case-insensitive regex", () => {
+    const r = run(["search", G, "--since", "2h", "--grep", "Payment Gateway"]);
+    expect(r.out).toContain("3 of 3 matching lines");
+    const call = r.calls.find((c) => c[1] === "filter-log-events")!;
+    expect(call[call.indexOf("--filter-pattern") + 1]).toBe("%[pP][aA][yY][mM][eE][nN][tT] [gG][aA][tT][eE][wW][aA][yY]%");
+  });
+
+  it("search keeps --grep local when the text has punctuation the envelope escapes", () => {
+    const r = run(["search", G, "--since", "2h", "--grep", '"status":502']);
+    expect(r.out).toContain("3 of 3 matching lines");
+    expect(r.calls.every((c) => !c.includes("--filter-pattern"))).toBe(true);
+  });
+
   it("keeps a short window in one call", () => {
     const r = run(["routes", G, "--since", "20m"]);
     expect(r.calls.filter((c) => c[1] === "filter-log-events")).toHaveLength(1);

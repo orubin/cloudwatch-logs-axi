@@ -29,6 +29,13 @@ if (args[0] === "sts") {
   const pattern = arg("--filter-pattern");
   // Like CloudWatch, compare text with quotes and escapes ignored, so "status\":5 also matches inside an envelope.
   const plain = (t) => t.replace(/[\\"]/g, "");
+  // %regex% patterns (CloudWatch's regex filter) are matched as a regex on the raw message.
+  if (pattern && /^%.*%$/.test(pattern)) {
+    const re = new RegExp(pattern.slice(1, -1));
+    const hits = events.filter((e) => e.timestamp >= start && e.timestamp <= end && re.test(e.message));
+    process.stdout.write(JSON.stringify({ events: hits }));
+    process.exit(0);
+  }
   const terms = pattern ? [...pattern.matchAll(/\?("(?:[^"\\]|\\.)*"|\S+)|"((?:[^"\\]|\\.)*)"/g)].map((m) => plain(m[1] ?? m[2])) : [];
   const hits = events.filter((e) => e.timestamp >= start && e.timestamp <= end && (!terms.length || terms.some((t) => plain(e.message).includes(t))));
   // Pages like the real CLI: --max-items per call, a NextToken while more remain, --starting-token to go on.

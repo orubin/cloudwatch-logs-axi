@@ -250,6 +250,13 @@ async function filterEvents(group: string, w: Window, pattern: string | undefine
   return { events: events.slice(0, max), capped: events.length > max };
 }
 
+/** `token failed` -> `%[tT][oO][kK][eE][nN] [fF]...%` (CloudWatch regex patterns are case-sensitive), or undefined if not plain words. */
+export function grepPattern(text: string): string | undefined {
+  if (!/^[\p{L}\p{N} _./-]{3,80}$/u.test(text)) return undefined;
+  const body = [...text].map((c) => (/[a-zA-Z]/.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : /[.]/.test(c) ? "\\." : c)).join("");
+  return `%${body}%`;
+}
+
 function requireGroup(p: { positionals: string[] }, spec: CommandSpec): string {
   const g = p.positionals[0];
   if (!g) throw new AxiError("a log group is required", "VALIDATION_ERROR", [`Usage: ${spec.usage}`, `Run \`${cmd()} groups\` to list them`]);
@@ -325,7 +332,11 @@ export async function search(args: string[]): Promise<Out | string> {
   // last" holds. --grep matches the unredacted line, so an id the user typed still finds its lines.
   let lines: LogLine[] = [];
   let matched = 0;
-  const { capped } = await scanEvents(group, w, str(p, "pattern"), num(p, "scan", 200_000), o, (batch) => {
+  // Plain-word --grep text also goes to CloudWatch as a case-insensitive regex, so only candidate lines
+  // travel; text with quotes or punctuation can differ between the raw envelope and the parsed line,
+  // so it keeps the exact local scan.
+  const serverPattern = str(p, "pattern") ?? (grep ? grepPattern(str(p, "grep")!) : undefined);
+  const { capped } = await scanEvents(group, w, serverPattern, num(p, "scan", 200_000), o, (batch) => {
     for (const e of batch) {
       if (grep && !JSON.stringify(parseEvent(e, false)).toLowerCase().includes(grep)) continue;
       const l = parseEvent(e, !raw);
