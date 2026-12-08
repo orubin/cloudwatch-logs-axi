@@ -30,15 +30,17 @@ const model = args.model ?? "claude-sonnet-5-5";
 const conditions = (args.conditions ?? "baseline,axi").split(",");
 mkdirSync(args.out, { recursive: true });
 
-const SUFFIX =
-  "\n\nThe files are in the current directory. Work only from them. End your reply with one line that starts with `ANSWER:` and gives the answer.";
+// Only tasks that bring files are told to work from them; others (live services) are not restricted.
+const suffix = (task) =>
+  (Object.keys(task.files).length ? "\n\nThe files are in the current directory. Work only from them." : "") +
+  " End your reply with one line that starts with `ANSWER:` and gives the answer.";
 
 function runOne(task, condition, rep) {
   const ws = mkdtempSync(join(tmpdir(), `bench-${task.id}-${condition}-`));
   for (const [name, src] of Object.entries(task.files)) cpSync(src, name === "." ? ws : join(ws, name), { recursive: true });
   const cli = [
     "-p",
-    task.prompt + SUFFIX,
+    task.prompt + suffix(task),
     "--output-format",
     "stream-json",
     "--verbose",
