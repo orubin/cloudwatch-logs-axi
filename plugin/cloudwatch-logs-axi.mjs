@@ -21,7 +21,7 @@ var VERSION;
 var init_version = __esm({
   "src/version.ts"() {
     "use strict";
-    VERSION = "0.2.4";
+    VERSION = "0.2.5";
   }
 });
 
@@ -1549,6 +1549,8 @@ var init_logs = __esm({
       // International numbers (+1 212 555 0100, +44 20 7946 0958): a plus, a country code, then 7+ digits.
       // E.164 numbers have 10 to 15 digits in all, so shorter plus-prefixed counts stay.
       [/(?<![\w+])\+\d(?:[-\s().]*\d){9,14}(?!\d)/g, "<phone>"],
+      // AWS access key ids.
+      [/\b(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}\b/g, "<aws-key-id>"],
       // 9-digit Israeli ID numbers (teudat zehut), not part of a longer number, a decimal or a time.
       [/(?<![\w.])\d{9}(?!\w|\.\d)/g, "<id-number>"],
       // IPv4 addresses (client IPs are personal data).
@@ -1556,11 +1558,11 @@ var init_logs = __esm({
       [/(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.]\d|\.\d)/g, "<ip>"]
     ];
     CARD = /(?<![\w.])\d(?:[ -]?\d){14,15}(?![\w.]\d)/g;
-    SECRET_KEY = /^(pass|passwd|passphrase|auth|authorization|authheader|cookie|setcookie|session|sessionid|sessiontoken|credential|credentials|signature)$|(password|secret|secretkey|token|apikey|privatekey|accesskey|clientsecret)$/;
+    SECRET_KEY = /^(pass|passwd|passphrase|auth|authorization|authheader|cookie|setcookie|session|sessionid|sessiontoken|credential|credentials|signature)$|(pass|pwd|passwd|password|passphrase|secret|secretkey|token|apikey|apikeyid|privatekey|accesskey|accesskeyid|clientsecret|signingkey|encryptionkey|masterkey)$/;
     PERSONAL_KEY = /^(email|phone|phonenumber|mobile|idnumber|nationalid|tz|teudatzehut|ssn|passport|passportnumber|firstname|lastname|fullname|customername|patientname|residentname|address|birthdate|dateofbirth|dob|ip|ipaddress|clientip|remoteaddr|remoteip|xforwardedfor|xrealip|userip)$|(email|emailaddress|phone|phonenumber|mobile|homeaddress|streetaddress|address|birthdate|dateofbirth)$/;
     PERSON_ID_KEY = /^(id|tz|ssn|idnumber|nationalid|teudatzehut|personid|userid|customerid|patientid|residentid|passport|passportnumber|phone|mobile|phonenumber)$/;
     normKey = (k) => k.toLowerCase().replace(/[_.-]/g, "");
-    KEY_VALUE = /(["']?)\b([A-Za-z_][\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+)/g;
+    KEY_VALUE = /(["']?)\b([A-Za-z_][\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+(?:[ \t]+(?![\w.-]+\s*[=:])[^\s&,;}]+)*)/g;
     URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi;
     PATH_KEYS = ["path", "route", "uri", "url", "endpoint"];
     STATUS_KEYS = ["status", "status_code", "statuscode", "code", "http_status"];

@@ -111,6 +111,8 @@ const RULES: [RegExp, string][] = [
   // International numbers (+1 212 555 0100, +44 20 7946 0958): a plus, a country code, then 7+ digits.
   // E.164 numbers have 10 to 15 digits in all, so shorter plus-prefixed counts stay.
   [/(?<![\w+])\+\d(?:[-\s().]*\d){9,14}(?!\d)/g, "<phone>"],
+  // AWS access key ids.
+  [/\b(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{16}\b/g, "<aws-key-id>"],
   // 9-digit Israeli ID numbers (teudat zehut), not part of a longer number, a decimal or a time.
   [/(?<![\w.])\d{9}(?!\w|\.\d)/g, "<id-number>"],
   // IPv4 addresses (client IPs are personal data).
@@ -134,7 +136,7 @@ function luhn(digits: string): boolean {
 // Key names are compared lowercased with `_`, `-` and `.` removed: home_address = homeAddress = home.address.
 // Whole normalized key names, or names that END in a sensitive word: access_token and userPassword are
 // caught, tokenCount, customer_passengers and className are not.
-const SECRET_KEY = /^(pass|passwd|passphrase|auth|authorization|authheader|cookie|setcookie|session|sessionid|sessiontoken|credential|credentials|signature)$|(password|secret|secretkey|token|apikey|privatekey|accesskey|clientsecret)$/;
+const SECRET_KEY = /^(pass|passwd|passphrase|auth|authorization|authheader|cookie|setcookie|session|sessionid|sessiontoken|credential|credentials|signature)$|(pass|pwd|passwd|password|passphrase|secret|secretkey|token|apikey|apikeyid|privatekey|accesskey|accesskeyid|clientsecret|signingkey|encryptionkey|masterkey)$/;
 const PERSONAL_KEY = /^(email|phone|phonenumber|mobile|idnumber|nationalid|tz|teudatzehut|ssn|passport|passportnumber|firstname|lastname|fullname|customername|patientname|residentname|address|birthdate|dateofbirth|dob|ip|ipaddress|clientip|remoteaddr|remoteip|xforwardedfor|xrealip|userip)$|(email|emailaddress|phone|phonenumber|mobile|homeaddress|streetaddress|address|birthdate|dateofbirth)$/;
 // 9-digit numbers are personal IDs only under person-ID keys; latencies, counts, order and request ids stay.
 const PERSON_ID_KEY = /^(id|tz|ssn|idnumber|nationalid|teudatzehut|personid|userid|customerid|patientid|residentid|passport|passportnumber|phone|mobile|phonenumber)$/;
@@ -144,7 +146,8 @@ const normKey = (k: string) => k.toLowerCase().replace(/[_.-]/g, "");
 // `key=value`, `key: value`, `"key": "value"` and `{'key': 'value'}` in plain text, logfmt and JSON-in-text.
 // The key is judged by the same rule as JSON field names (SECRET_KEY), so private_key=... is hidden and
 // tokenCount=5 or passive=true stay.
-const KEY_VALUE = /(["']?)\b([A-Za-z_][\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+)/g;
+// An unquoted value runs across spaces until the next `key=` / `key:`, so `password: hunter 2` hides all of it.
+const KEY_VALUE = /(["']?)\b([A-Za-z_][\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+(?:[ \t]+(?![\w.-]+\s*[=:])[^\s&,;}]+)*)/g;
 // Credentials inside URLs: postgres://user:secret@host -> postgres://user:<secret>@host.
 const URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi;
 

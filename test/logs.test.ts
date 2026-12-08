@@ -75,6 +75,15 @@ describe("redaction", () => {
     expect(parseTime("2026-02-28T10:00", 0)).toBe(Date.parse("2026-02-28T10:00Z"));
   });
 
+  it("hides pass/pwd-suffixed keys, values with spaces, and AWS key ids", () => {
+    for (const k of ["db_pass", "mysql_pwd", "apiKeyId", "signing_key"]) expect(redactValue(k, "x"), k).toBe("<secret>");
+    expect(redactText("password: hunter 2")).toBe("password: <secret>");
+    expect(redactText("password=hunter user=bob")).toBe("password=<secret> user=bob");
+    expect(redactText("msg: login failed password=x for bob")).toBe("msg: login failed password=<secret>");
+    expect(redactText("key AKIAIOSFODNN7EXAMPLE used")).toBe("key <aws-key-id> used");
+    expect(redactValue("passengers", 3)).toBe(3);
+  });
+
   it("folds redacted path ids into one route", () => {
     const lines = ["/api/v1/residents/123456782", "/api/v1/residents/42"].map((path) => parseEvent(envelope({ method: "GET", path, status: 200 })));
     expect(routeStats(lines).map((s) => [s.route, s.count])).toEqual([["GET /api/v1/residents/:id", 2]]);

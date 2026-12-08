@@ -23,7 +23,7 @@ Ten hours of one busy service is easily 100 MB of `filter-log-events` JSON, and 
 How it works:
 
 - **Read-only.** It calls only `sts get-caller-identity`, `logs describe-log-groups` and `logs filter-log-events`, through your `aws` CLI and its login. A test fails if any other call appears.
-- **Redacted by default.** Emails, phone numbers (Israeli and international), Israeli ID numbers, card numbers (Luhn-checked), IPv4 addresses, JWTs, bearer tokens, passwords in URLs, `password=` / `"token": "..."` style pairs, and fields named like secrets or personal data (`home_address`, `dateOfBirth`, `client_ip` and more) never reach the agent. Names that only contain such a word (`tokenCount`, `className`), version strings, and 9-digit numbers under non-person keys (latencies, `orderId`) stay readable. Use `--raw` only when you must.
+- **Redacted by default.** Emails, phone numbers (Israeli and international), Israeli ID numbers, card numbers (Luhn-checked), IPv4 addresses, JWTs, bearer tokens, passwords in URLs, `password=` / `"token": "..."` style pairs, and fields named like secrets or personal data (`home_address`, `dateOfBirth`, `client_ip` and more) never reach the agent. Names that only contain such a word (`tokenCount`, `className`), version strings, and 9-digit numbers in JSON fields under non-person keys (latencies, `orderId`) stay readable. In plain-text lines every 9-digit run is hidden, since there is no field name to go by. Use `--raw` only when you must.
 - **Kubernetes-aware.** fluent-bit and fluentd envelopes are unwrapped to the app's own JSON line, and the pod becomes the source. Lambda and ECS stream names are shortened the same way.
 - **Whole windows.** Scans page through `filter-log-events`, so `routes` counts every request in a long window, and anything cut short is marked PARTIAL.
 
@@ -142,7 +142,7 @@ These are deliberate choices, not bugs:
 
 ```sh
 npm ci
-npm run check        # build, skill and bundle freshness, 72 tests (against a fake aws CLI)
+npm run check        # build, skill and bundle freshness, 73 tests (against a fake aws CLI)
 npx -y axi-axi validate "node dist/bin/cloudwatch-logs-axi.js" --dir .
 ```
 
