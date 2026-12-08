@@ -108,8 +108,12 @@ const RULES: [RegExp, string][] = [
   [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "<email>"],
   // Israeli mobile and landline numbers, local or +972 form.
   [/(?<![\d-])(?:\+972[-\s]?|0)(?:[23489]|5\d|7\d)[-\s]?\d{3}[-\s]?\d{4}(?![\d-])/g, "<phone>"],
+  // International numbers (+1 212 555 0100, +44 20 7946 0958): a plus, a country code, then 7+ digits.
+  [/(?<![\w+])\+\d{1,3}(?:[-\s().]*\d){7,13}(?!\d)/g, "<phone>"],
   // 9-digit Israeli ID numbers (teudat zehut), not part of a longer number, a decimal or a time.
   [/(?<![\w.])\d{9}(?!\w|\.\d)/g, "<id-number>"],
+  // IPv4 addresses (client IPs are personal data).
+  [/(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.]\d)/g, "<ip>"],
 ];
 
 // Card numbers: 15 or 16 digits (spaces or dashes allowed) that pass the Luhn check, so epoch
@@ -126,16 +130,24 @@ function luhn(digits: string): boolean {
 }
 
 // Key names are compared lowercased with `_`, `-` and `.` removed: home_address = homeAddress = home.address.
-const SECRET_KEY = /pass(word|wd)?|secret|token|authorization|auth(header)?$|cookie|apikey|session|credential|privatekey|signature/;
-const PERSONAL_KEY = /email|phone|mobile|idnumber|nationalid|^tz$|teudat|ssn|passport|firstname|lastname|fullname|customername|patientname|residentname|address|birthdate|dateofbirth|^dob$|^ip$|clientip|remoteaddr|remoteip|xforwardedfor|userip/;
+// Whole normalized key names, or names that END in a sensitive word: access_token and userPassword are
+// caught, tokenCount, customer_passengers and className are not.
+const SECRET_KEY = /^(pass|passwd|passphrase|auth|authorization|authheader|cookie|setcookie|session|sessionid|sessiontoken|credential|credentials|signature)$|(password|secret|secretkey|token|apikey|privatekey|accesskey|clientsecret)$/;
+const PERSONAL_KEY = /^(email|phone|phonenumber|mobile|idnumber|nationalid|tz|teudatzehut|ssn|passport|passportnumber|firstname|lastname|fullname|customername|patientname|residentname|address|birthdate|dateofbirth|dob|ip|ipaddress|clientip|remoteaddr|remoteip|xforwardedfor|xrealip|userip)$|(email|emailaddress|phone|phonenumber|mobile|homeaddress|streetaddress|address|birthdate|dateofbirth)$/;
+// Numbers are only checked as IDs or cards under id-like keys, so latencies, counts and sizes stay numbers.
+const NUMERIC_ID_KEY = /(^|[^a-z])?(id|idnumber|number|num|cardnumber|card|cc|tz|ssn|phone|mobile|account)$/;
 
 const normKey = (k: string) => k.toLowerCase().replace(/[_.-]/g, "");
 
 // `password=...`, `access_token: ...`, `Authorization: Token ...` inside plain text and logfmt lines.
-const SECRET_PAIR = /\b([\w.-]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api[_-]?key|session(?:id)?|credentials?))(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;]+)/gi;
+// `password=...`, `aws_secret_access_key=...`, `"token": "..."`, `{'password': '...'}`, `Authorization: Token ...`
+// inside plain text, logfmt and JSON-in-text.
+const SECRET_PAIR = /(["']?)\b([\w.-]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api[_-]?key|session(?:id)?|credentials?)[\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+)/gi;
+// Credentials inside URLs: postgres://user:secret@host -> postgres://user:<secret>@host.
+const URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi;
 
 export function redactText(text: string): string {
-  let out = text.replace(SECRET_PAIR, "$1$2<secret>");
+  let out = text.replace(URL_CREDENTIALS, "$1<secret>@").replace(SECRET_PAIR, "$1$2$1$3<secret>");
   for (const [re, repl] of RULES) out = out.replace(re, repl);
   return out.replace(CARD, (m) => (luhn(m.replace(/\D/g, "")) ? "<card>" : m));
 }
@@ -146,7 +158,7 @@ export function redactValue(key: string, v: unknown): unknown {
   if (k && PERSONAL_KEY.test(k)) return "<personal>";
   if (typeof v === "string") return redactText(v);
   // An ID or card number sent as a JSON number gets the same rules as text.
-  if (typeof v === "number" && Number.isInteger(v)) {
+  if (typeof v === "number" && Number.isInteger(v) && NUMERIC_ID_KEY.test(k)) {
     const red = redactText(String(v));
     return red === String(v) ? v : red;
   }
@@ -215,6 +227,7 @@ export function groupErrors(lines: LogLine[]): ErrorGroup[] {
 const PATH_KEYS = ["path", "route", "uri", "url", "endpoint"];
 const STATUS_KEYS = ["status", "status_code", "statuscode", "code", "http_status"];
 const METHOD_KEYS = ["method", "http_method", "verb"];
+const BARE_LATENCY_KEYS = ["latency", "duration", "elapsed", "took", "response_time"];
 const LATENCY_KEYS = ["latency", "duration", "elapsed", "latency_ms", "duration_ms", "took", "response_time"];
 
 export interface RouteStat {
@@ -275,8 +288,26 @@ export function latencyMs(key: string, v: unknown, unit?: LatencyUnit): number |
   return Number.isInteger(v) ? v * factor.ns : v;
 }
 
+/**
+ * The unit of bare integer latency fields across the whole sample: Go's time.Duration (ns) unless every
+ * value is under 100,000, which as nanoseconds would mean every request took under 0.1 ms: then ms.
+ */
+export function bareIntegerUnit(lines: LogLine[]): LatencyUnit {
+  let max = 0;
+  let seen = false;
+  for (const l of lines) {
+    for (const [k, v] of Object.entries(l.fields)) {
+      if (!BARE_LATENCY_KEYS.includes(k.toLowerCase()) || typeof v !== "number" || !Number.isInteger(v)) continue;
+      seen = true;
+      max = Math.max(max, v);
+    }
+  }
+  return seen && max < 100_000 ? "ms" : "ns";
+}
+
 export function routeStats(lines: LogLine[], unit?: LatencyUnit): RouteStat[] {
   const map = new Map<string, RouteStat>();
+  const bare = bareIntegerUnit(lines);
   for (const l of lines) {
     const path = pick(l.fields, PATH_KEYS, "string");
     const status = Number(pick(l.fields, STATUS_KEYS, "number"));
@@ -292,7 +323,10 @@ export function routeStats(lines: LogLine[], unit?: LatencyUnit): RouteStat[] {
     if (status >= 500) s.s5xx += 1;
     else if (status >= 400) s.s4xx += 1;
     const latKey = Object.keys(l.fields).find((k) => LATENCY_KEYS.includes(k.toLowerCase()));
-    const ms = latKey === undefined ? undefined : latencyMs(latKey, l.fields[latKey], unit);
+    const raw = latKey === undefined ? undefined : l.fields[latKey];
+    // Only a key that does not state its unit (latency, duration...) gets the sample-wide guess.
+    const bareInt = latKey !== undefined && BARE_LATENCY_KEYS.includes(latKey.toLowerCase()) && typeof raw === "number" && Number.isInteger(raw);
+    const ms = latKey === undefined ? undefined : latencyMs(latKey, raw, unit ?? (bareInt ? bare : undefined));
     if (ms !== undefined) s.latencies.push(ms);
   }
   return [...map.values()];
@@ -315,6 +349,8 @@ export function parseTime(v: string, now = Date.now()): number | undefined {
   // Only real dates: Date.parse("5") or Date.parse("2024") would silently mean years ago.
   const iso = v.trim();
   if (!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(iso)) return undefined;
-  const t = Date.parse(iso.replace(" ", "T"));
+  // A date-time without a zone is UTC, as the output labels say (Date.parse would read it as local time).
+  const withT = iso.replace(" ", "T");
+  const t = Date.parse(/T/.test(withT) && !/(Z|[+-]\d{2}:?\d{2})$/.test(withT) ? `${withT}Z` : withT);
   return Number.isNaN(t) ? undefined : t;
 }

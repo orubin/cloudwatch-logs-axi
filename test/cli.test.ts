@@ -234,9 +234,43 @@ describe("search", () => {
   });
 });
 
+describe("review v0.2.0 fixes", () => {
+  it("translates AWS errors without passing raw output through", () => {
+    for (const [mode, code] of [["throttled", "AWS_THROTTLED"], ["invalid", "AWS_INVALID"]]) {
+      const r = run(["errors", G, "--since", "1h"], { FAKE_AWS_MODE: mode });
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(`code: ${code}`);
+      expect(r.out).not.toContain("internal detail");
+    }
+  });
+
+  it("offers --full when a line was cut, and the server error filter includes Fatal and Traceback", () => {
+    const r = run(["search", G, "--since", "1h", "--level", "ERROR"], { FAKE_AWS_MODE: "long" });
+    expect(r.out).toContain("--full");
+    const e = run(["errors", G, "--since", "1h"], { FAKE_AWS_MODE: "long" });
+    const pattern = e.calls.find((c) => c[1] === "filter-log-events")!;
+    expect(pattern[pattern.indexOf("--filter-pattern") + 1]).toMatch(/\?Fatal .*\?Traceback/);
+  });
+
+  it("states the latency unit it assumed", () => {
+    expect(run(["routes", G, "--since", "2h"]).out).toMatch(/latency_unit: "?bare integers read as nanoseconds/);
+  });
+
+  it("answers --version about as fast as node starts", () => {
+    const time = (argv: string[]) => {
+      const t = process.hrtime.bigint();
+      spawnSync(process.execPath, argv);
+      return Number(process.hrtime.bigint() - t) / 1e6;
+    };
+    const floor = Math.min(...[1, 2, 3].map(() => time(["-e", "1"])));
+    const ours = Math.min(...[1, 2, 3].map(() => time([BIN, "--version"])));
+    expect(ours).toBeLessThan(floor * 3 + 150);
+  });
+});
+
 describe("AXI contract", () => {
   it("prints the bare version", () => {
-    for (const f of ["--version", "-v", "-V"]) expect(run([f]).out.trim()).toBe("0.2.0");
+    for (const f of ["--version", "-v", "-V"]) expect(run([f]).out.trim()).toBe("0.2.1");
   });
 
   it("fails loud on an unknown flag (exit 2), listing valid ones", () => {

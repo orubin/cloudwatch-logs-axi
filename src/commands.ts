@@ -11,6 +11,7 @@ import {
   parseTime,
   percentile,
   routeStats,
+  bareIntegerUnit,
   type LatencyUnit,
   type LogLine,
   type RawEvent,
@@ -110,14 +111,15 @@ export function aws(args: string[], o: AwsOpts): Promise<unknown> {
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
     child.on("error", (e) =>
-      reject(new AxiError(`cannot run the aws CLI: ${e.message}`, "AWS_CLI_MISSING", ["Install AWS CLI v2 and put `aws` on PATH"])),
+      // Naming the AWS CLI here is the fix itself: this tool reads logs through it.
+      reject(new AxiError("the AWS CLI is not installed or not on PATH", "AWS_CLI_MISSING", ["Install AWS CLI v2 and put `aws` on PATH"])),
     );
     child.on("close", (code) => {
       if (code === 0) {
         try {
           resolve(out.trim() ? JSON.parse(out) : {});
         } catch {
-          reject(new AxiError("the aws CLI returned output that is not JSON", "AWS_BAD_OUTPUT", ["Check `aws --version` (v2 is needed)"]));
+          reject(new AxiError("unexpected response from AWS (not JSON)", "AWS_BAD_OUTPUT", ["Check that AWS CLI v2 is installed: `aws --version`"]));
         }
         return;
       }
@@ -141,7 +143,14 @@ function translateAwsError(stderr: string, o: AwsOpts): AxiError {
   if (/region/i.test(stderr) && /must specify|could not be found|NoRegion/i.test(stderr)) {
     return new AxiError("no AWS region set", "AWS_REGION", ["Pass `--region <region>` or set AWS_REGION"]);
   }
-  return new AxiError(`aws: ${first.slice(0, 300)}`, "AWS_ERROR", ["Check the log group name, the time window and `--profile` / `--region`"]);
+  const code = /An error occurred \(([A-Za-z]+)\)/.exec(stderr)?.[1];
+  if (code === "ThrottlingException" || code === "LimitExceededException") {
+    return new AxiError("CloudWatch Logs is throttling requests even after retries", "AWS_THROTTLED", ["Narrow the window or wait a minute, then run again"]);
+  }
+  if (code === "InvalidParameterException") {
+    return new AxiError("CloudWatch Logs rejected the request: check the filter pattern and the time window", "AWS_INVALID", ["Patterns: '\"exact phrase\"', '?a ?b', '{ $.status = 500 }'"]);
+  }
+  return new AxiError(`CloudWatch Logs request failed${code ? ` (${code})` : ""}`, "AWS_ERROR", ["Check the log group name, the time window and `--profile` / `--region`"]);
 }
 
 interface Window {
@@ -250,9 +259,27 @@ async function filterEvents(group: string, w: Window, pattern: string | undefine
   return { events: events.slice(0, max), capped: events.length > max };
 }
 
+/** What --grep searches: the app's own line (unwrapped, unescaped) and its rendered fields, unredacted, lowercased. */
+function grepHaystack(e: RawEvent): string {
+  const l = parseEvent(e, false);
+  let inner = e.message ?? "";
+  let compact = "";
+  try {
+    const o = JSON.parse(inner.trim()) as { log?: unknown };
+    if (typeof o.log === "string") inner = o.log;
+    // The same line as compact JSON, so `"status":502` matches however the logger spaced it.
+    compact = JSON.stringify(JSON.parse(inner.trim()));
+  } catch {
+    // not JSON: the message is the line
+  }
+  return `${inner}\n${compact}\n${l.msg} ${l.text ?? ""} ${fieldsText(l.fields, 100_000)}`.toLowerCase();
+}
+
 /** `token failed` -> `%[tT][oO][kK][eE][nN] [fF]...%` (CloudWatch regex patterns are case-sensitive), or undefined if not plain words. */
 export function grepPattern(text: string): string | undefined {
-  if (!/^[\p{L}\p{N} _./-]{3,80}$/u.test(text)) return undefined;
+  // ASCII only: non-ASCII text (Hebrew, accents) may sit as \u escapes in the raw envelope, which a regex on
+  // the raw message would miss, so it keeps the exact local scan.
+  if (!/^[A-Za-z0-9 _./-]{3,80}$/.test(text)) return undefined;
   const body = [...text].map((c) => (/[a-zA-Z]/.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : /[.]/.test(c) ? "\\." : c)).join("");
   return `%${body}%`;
 }
@@ -263,10 +290,14 @@ function requireGroup(p: { positionals: string[] }, spec: CommandSpec): string {
   return g;
 }
 
+let cut = false;
 function row(l: LogLine, full: boolean) {
   const text = l.text ?? [l.msg, fieldsText(l.fields, full ? 100_000 : 240)].filter(Boolean).join(" | ");
-  return { time: hhmmss(l.time), source: l.source, level: l.level || "-", text: full ? text : truncate(text, 400).text };
+  const t = full ? { text, truncated: false } : truncate(text, 400);
+  if (t.truncated || (!full && fieldsText(l.fields, 100_000).length > 240)) cut = true;
+  return { time: hhmmss(l.time), source: l.source, level: l.level || "-", text: t.text };
 }
+const fullHint = (cmdline: string) => (cut ? [`Some lines are cut: run \`${cmdline} --full\` for complete lines`] : []);
 
 // ---------------------------------------------------------------------------
 
@@ -338,7 +369,7 @@ export async function search(args: string[]): Promise<Out | string> {
   const serverPattern = str(p, "pattern") ?? (grep ? grepPattern(str(p, "grep")!) : undefined);
   const { capped } = await scanEvents(group, w, serverPattern, num(p, "scan", 200_000), o, (batch) => {
     for (const e of batch) {
-      if (grep && !JSON.stringify(parseEvent(e, false)).toLowerCase().includes(grep)) continue;
+      if (grep && !grepHaystack(e).includes(grep)) continue;
       const l = parseEvent(e, !raw);
       if (level && l.level !== level) continue;
       matched += 1;
@@ -356,7 +387,7 @@ export async function search(args: string[]): Promise<Out | string> {
     count: `${shown.length} of ${matched}${capped ? "+" : ""} matching lines${scope ? ` (${scope})` : ""}, latest last${capped ? " (PARTIAL: the scan stopped before the end of the window)" : ""}`,
     lines: shown.map((l) => row(l, bool(p, "full"))),
   };
-  const help: string[] = [];
+  const help: string[] = [...fullHint(`${cmd()} search ${group} ...`)];
   if (capped || matched > limit) help.push(`More lines exist: narrow with \`--pattern\`, \`--since\` / \`--until\`, or raise \`--limit\``);
   help.push(`Run \`${cmd()} errors ${group} --since <window>\` for errors grouped by cause`);
   out.help = help;
@@ -383,7 +414,9 @@ export async function request(args: string[]): Promise<Out | string> {
     summary: `${plural(lines.length, "line")}${capped ? "+" : ""} from ${new Date(lines[0].time).toISOString().slice(0, 23)}Z over ${span < 1000 ? `${span}ms` : `${(span / 1000).toFixed(1)}s`}, ${plural(errors, "error")}, ${plural(warns, "warning")}, sources: ${[...new Set(lines.map((l) => l.source))].join(", ")}`,
     lines: lines.map((l) => row(l, bool(p, "full"))),
   };
-  if (capped) out.help = [`These are the first ${lines.length} lines in time: more mention it. Raise \`--limit\` or move \`--since\` later`];
+  const rh = [...fullHint(`${cmd()} request ${group} ${id}`)];
+  if (capped) rh.push(`These are the first ${lines.length} lines in time: more mention it. Raise \`--limit\` or move \`--since\` later`);
+  if (rh.length) out.help = rh;
   return out;
 }
 
@@ -396,8 +429,8 @@ export async function errors(args: string[]): Promise<Out | string> {
   const levels = bool(p, "warn") ? ["ERROR", "WARN"] : ["ERROR"];
   // A broad server-side filter keeps the scan small; levels are then checked on the parsed line.
   const pattern = bool(p, "warn")
-    ? "?ERROR ?error ?Error ?err ?WARN ?warn ?Warn ?panic ?FATAL ?fatal ?Exception ?CRITICAL ?critical"
-    : "?ERROR ?error ?Error ?err ?panic ?FATAL ?fatal ?Exception ?CRITICAL ?critical";
+    ? "?ERROR ?error ?Error ?err ?WARN ?warn ?Warn ?panic ?PANIC ?Panic ?FATAL ?fatal ?Fatal ?Exception ?Traceback ?CRITICAL ?critical ?Critical"
+    : "?ERROR ?error ?Error ?err ?panic ?PANIC ?Panic ?FATAL ?fatal ?Fatal ?Exception ?Traceback ?CRITICAL ?critical ?Critical";
   const lines: LogLine[] = [];
   const { capped } = await scanEvents(group, w, pattern, scan, o, (batch) => {
     for (const e of batch) {
@@ -482,6 +515,7 @@ export async function routes(args: string[]): Promise<Out | string> {
     window: w.label,
     count: `${total} requests on ${plural(stats.length, "route")}, ${stats.reduce((n, s) => n + s.s5xx, 0)} 5xx, ${stats.reduce((n, s) => n + s.s4xx, 0)} 4xx${capped ? ` (PARTIAL: stopped after ${scan} lines; narrow the window, raise --scan, or exclude noise like --pattern '"status" -"health"')` : ""}`,
     routes: stats.slice(0, limit).map((s) => ({ route: s.route, count: s.count, http5xx: s.s5xx, http4xx: s.s4xx, p50_ms: ms(percentile(s.latencies, 50)), p95_ms: ms(percentile(s.latencies, 95)) })),
+    latency_unit: unit ? `${unit} (--latency-unit)` : `bare integers read as ${bareIntegerUnit(lines) === "ns" ? "nanoseconds (Go time.Duration)" : "milliseconds"}; pass --latency-unit if wrong`,
   };
   const help: string[] = [];
   if (stats.length > limit) help.push(`Run with \`--limit ${stats.length}\` for every route`);

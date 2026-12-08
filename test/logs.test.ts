@@ -33,9 +33,32 @@ describe("redaction", () => {
     expect(t).toBe("<email> called <phone> and <phone>, id <id-number>, Bearer <token>, <jwt>");
   });
 
-  it("leaves timestamps, durations, ports and ordinary numbers alone", () => {
-    const t = "2026-01-05T10:00:00Z took 1234567ns on 10.0.0.1:8080 for order 12345";
+  it("leaves timestamps, durations, ports, versions and ordinary numbers alone", () => {
+    const t = "2026-01-05T10:00:00Z took 1234567ns on port 8080 for order 12345, v1.2.3";
     expect(redactText(t)).toBe(t);
+  });
+
+  it("redacts IPv4 addresses, URL credentials, quoted and dict-style secrets, and international numbers", () => {
+    expect(redactText("from 10.0.0.1:8080")).toBe("from <ip>:8080");
+    expect(redactText("dsn=postgres://app:hunter2@db:5432/x")).toBe("dsn=postgres://app:<secret>@db:5432/x");
+    expect(redactText("aws_secret_access_key=AbC123xyz")).toBe("aws_secret_access_key=<secret>");
+    expect(redactText('body {"token": "abc123"}')).toBe('body {"token": <secret>}');
+    expect(redactText("cfg {'password': 'pw'}")).toBe("cfg {'password': <secret>}");
+    expect(redactText("call +1 212 555 0100 or +44 20 7946 0958")).toBe("call <phone> or <phone>");
+  });
+
+  it("does not hide fields whose names only contain a sensitive word", () => {
+    for (const k of ["tokenCount", "customer_passengers", "className", "session_count_total"]) {
+      expect(redactValue(k, "keep"), k).toBe("keep");
+    }
+    for (const k of ["access_token", "userPassword", "client_secret", "home_address", "ip"]) {
+      expect(redactValue(k, "hide"), k).not.toBe("hide");
+    }
+  });
+
+  it("keeps 9-digit numbers that are not ids, like latencies", () => {
+    expect(redactValue("latency", 123456789)).toBe(123456789);
+    expect(redactValue("resident_id", 123456782)).toBe("<id-number>");
   });
 
   it("blanks secret-named and personal fields by key", () => {
@@ -105,9 +128,11 @@ describe("routes", () => {
     expect(latencyMs("latency", 1_200_000_000)).toBe(1200);
   });
 
-  it("reads bare integer latencies as nanoseconds, even when all are small", () => {
-    const lines = [80_000, 90_000].map((ns) => parseEvent(envelope({ msg: "request handled", method: "GET", path: "/a", status: 200, latency: ns })));
-    expect(routeStats(lines)[0].latencies).toEqual([0.08, 0.09]);
+  it("reads bare integer latencies as nanoseconds when the sample has large values, as milliseconds when all are small", () => {
+    const go = [80_000, 90_000, 5_000_000].map((ns) => parseEvent(envelope({ method: "GET", path: "/a", status: 200, latency: ns })));
+    expect(routeStats(go)[0].latencies).toEqual([0.08, 0.09, 5]);
+    const node = [12, 140, 900].map((ms) => parseEvent(envelope({ method: "GET", path: "/a", status: 200, duration: ms })));
+    expect(routeStats(node)[0].latencies).toEqual([12, 140, 900]);
   });
 
   it("never lets one large value change the unit of the others", () => {
@@ -148,5 +173,7 @@ describe("parseTime", () => {
     expect(parseTime("5", now)).toBeUndefined();
     expect(parseTime("2024", now)).toBeUndefined();
     expect(parseTime("2026-01-05", now)).toBe(Date.parse("2026-01-05"));
+    expect(parseTime("2026-01-05T10:00:00", now)).toBe(Date.parse("2026-01-05T10:00:00Z"));
+    expect(parseTime("2026-01-05 10:00", now)).toBe(Date.parse("2026-01-05T10:00Z"));
   });
 });

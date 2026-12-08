@@ -9,6 +9,11 @@ if (mode === "expired") {
   process.stderr.write("Error when retrieving token from sso: Token has expired and refresh failed\n");
   process.exit(255);
 }
+if (mode === "throttled" || mode === "invalid") {
+  const code = mode === "throttled" ? "ThrottlingException" : "InvalidParameterException";
+  process.stderr.write(`\nAn error occurred (${code}) when calling the FilterLogEvents operation: internal detail /home/someone/.aws xyz\n`);
+  process.exit(254);
+}
 const arg = (name) => args[args.indexOf(name) + 1];
 if (args[0] === "sts") {
   process.stdout.write(JSON.stringify({ Account: "123456789012", Arn: "arn:aws:sts::123456789012:assumed-role/Reader/someone" }));
@@ -24,6 +29,10 @@ if (args[0] === "sts") {
   const raw = JSON.parse(readFileSync(new URL("./events.json", import.meta.url), "utf8"));
   const shift = Date.now() - 5 * 60_000 - Math.max(...raw.map((e) => e.timestamp));
   const events = raw.map((e) => ({ ...e, timestamp: e.timestamp + shift }));
+  if (mode === "long") {
+    const inner = { level: "ERROR", msg: "request handled", path: "/api/v1/orders", status: 500, detail: "x".repeat(600), error: "Fatal: upstream exploded" };
+    events.push({ timestamp: Date.now() - 4 * 60_000, logStreamName: "orders-7d9f-abcde_shop_orders-0123", message: JSON.stringify({ log: JSON.stringify(inner), kubernetes: { pod_name: "orders-7d9f-abcde" } }) });
+  }
   const start = Number(arg("--start-time"));
   const end = Number(arg("--end-time"));
   const pattern = arg("--filter-pattern");

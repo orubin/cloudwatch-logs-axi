@@ -21,7 +21,7 @@ var VERSION;
 var init_version = __esm({
   "src/version.ts"() {
     "use strict";
-    VERSION = "0.2.0";
+    VERSION = "0.2.1";
   }
 });
 
@@ -1385,7 +1385,7 @@ function luhn(digits) {
   return sum % 10 === 0;
 }
 function redactText(text) {
-  let out = text.replace(SECRET_PAIR, "$1$2<secret>");
+  let out = text.replace(URL_CREDENTIALS, "$1<secret>@").replace(SECRET_PAIR, "$1$2$1$3<secret>");
   for (const [re, repl] of RULES) out = out.replace(re, repl);
   return out.replace(CARD, (m) => luhn(m.replace(/\D/g, "")) ? "<card>" : m);
 }
@@ -1394,7 +1394,7 @@ function redactValue(key, v) {
   if (k && SECRET_KEY.test(k)) return "<secret>";
   if (k && PERSONAL_KEY.test(k)) return "<personal>";
   if (typeof v === "string") return redactText(v);
-  if (typeof v === "number" && Number.isInteger(v)) {
+  if (typeof v === "number" && Number.isInteger(v) && NUMERIC_ID_KEY.test(k)) {
     const red = redactText(String(v));
     return red === String(v) ? v : red;
   }
@@ -1464,8 +1464,21 @@ function latencyMs(key, v, unit) {
   }
   return Number.isInteger(v) ? v * factor.ns : v;
 }
+function bareIntegerUnit(lines) {
+  let max = 0;
+  let seen = false;
+  for (const l of lines) {
+    for (const [k, v] of Object.entries(l.fields)) {
+      if (!BARE_LATENCY_KEYS.includes(k.toLowerCase()) || typeof v !== "number" || !Number.isInteger(v)) continue;
+      seen = true;
+      max = Math.max(max, v);
+    }
+  }
+  return seen && max < 1e5 ? "ms" : "ns";
+}
 function routeStats(lines, unit) {
   const map = /* @__PURE__ */ new Map();
+  const bare = bareIntegerUnit(lines);
   for (const l of lines) {
     const path = pick(l.fields, PATH_KEYS, "string");
     const status = Number(pick(l.fields, STATUS_KEYS, "number"));
@@ -1481,7 +1494,9 @@ function routeStats(lines, unit) {
     if (status >= 500) s.s5xx += 1;
     else if (status >= 400) s.s4xx += 1;
     const latKey = Object.keys(l.fields).find((k) => LATENCY_KEYS.includes(k.toLowerCase()));
-    const ms = latKey === void 0 ? void 0 : latencyMs(latKey, l.fields[latKey], unit);
+    const raw = latKey === void 0 ? void 0 : l.fields[latKey];
+    const bareInt = latKey !== void 0 && BARE_LATENCY_KEYS.includes(latKey.toLowerCase()) && typeof raw === "number" && Number.isInteger(raw);
+    const ms = latKey === void 0 ? void 0 : latencyMs(latKey, raw, unit ?? (bareInt ? bare : void 0));
     if (ms !== void 0) s.latencies.push(ms);
   }
   return [...map.values()];
@@ -1497,10 +1512,11 @@ function parseTime(v, now = Date.now()) {
   if (/^\d{13}$/.test(v)) return Number(v);
   const iso = v.trim();
   if (!/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(iso)) return void 0;
-  const t = Date.parse(iso.replace(" ", "T"));
+  const withT = iso.replace(" ", "T");
+  const t = Date.parse(/T/.test(withT) && !/(Z|[+-]\d{2}:?\d{2})$/.test(withT) ? `${withT}Z` : withT);
   return Number.isNaN(t) ? void 0 : t;
 }
-var LEVEL_KEYS, MSG_KEYS, TIME_KEYS, RULES, CARD, SECRET_KEY, PERSONAL_KEY, normKey, SECRET_PAIR, PATH_KEYS, STATUS_KEYS, METHOD_KEYS, LATENCY_KEYS;
+var LEVEL_KEYS, MSG_KEYS, TIME_KEYS, RULES, CARD, SECRET_KEY, PERSONAL_KEY, NUMERIC_ID_KEY, normKey, SECRET_PAIR, URL_CREDENTIALS, PATH_KEYS, STATUS_KEYS, METHOD_KEYS, BARE_LATENCY_KEYS, LATENCY_KEYS;
 var init_logs = __esm({
   "src/logs.ts"() {
     "use strict";
@@ -1513,17 +1529,24 @@ var init_logs = __esm({
       [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "<email>"],
       // Israeli mobile and landline numbers, local or +972 form.
       [/(?<![\d-])(?:\+972[-\s]?|0)(?:[23489]|5\d|7\d)[-\s]?\d{3}[-\s]?\d{4}(?![\d-])/g, "<phone>"],
+      // International numbers (+1 212 555 0100, +44 20 7946 0958): a plus, a country code, then 7+ digits.
+      [/(?<![\w+])\+\d{1,3}(?:[-\s().]*\d){7,13}(?!\d)/g, "<phone>"],
       // 9-digit Israeli ID numbers (teudat zehut), not part of a longer number, a decimal or a time.
-      [/(?<![\w.])\d{9}(?!\w|\.\d)/g, "<id-number>"]
+      [/(?<![\w.])\d{9}(?!\w|\.\d)/g, "<id-number>"],
+      // IPv4 addresses (client IPs are personal data).
+      [/(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.]\d)/g, "<ip>"]
     ];
     CARD = /(?<![\w.])\d(?:[ -]?\d){14,15}(?![\w.]\d)/g;
-    SECRET_KEY = /pass(word|wd)?|secret|token|authorization|auth(header)?$|cookie|apikey|session|credential|privatekey|signature/;
-    PERSONAL_KEY = /email|phone|mobile|idnumber|nationalid|^tz$|teudat|ssn|passport|firstname|lastname|fullname|customername|patientname|residentname|address|birthdate|dateofbirth|^dob$|^ip$|clientip|remoteaddr|remoteip|xforwardedfor|userip/;
+    SECRET_KEY = /^(pass|passwd|passphrase|auth|authorization|authheader|cookie|setcookie|session|sessionid|sessiontoken|credential|credentials|signature)$|(password|secret|secretkey|token|apikey|privatekey|accesskey|clientsecret)$/;
+    PERSONAL_KEY = /^(email|phone|phonenumber|mobile|idnumber|nationalid|tz|teudatzehut|ssn|passport|passportnumber|firstname|lastname|fullname|customername|patientname|residentname|address|birthdate|dateofbirth|dob|ip|ipaddress|clientip|remoteaddr|remoteip|xforwardedfor|xrealip|userip)$|(email|emailaddress|phone|phonenumber|mobile|homeaddress|streetaddress|address|birthdate|dateofbirth)$/;
+    NUMERIC_ID_KEY = /(^|[^a-z])?(id|idnumber|number|num|cardnumber|card|cc|tz|ssn|phone|mobile|account)$/;
     normKey = (k) => k.toLowerCase().replace(/[_.-]/g, "");
-    SECRET_PAIR = /\b([\w.-]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api[_-]?key|session(?:id)?|credentials?))(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;]+)/gi;
+    SECRET_PAIR = /(["']?)\b([\w.-]*(?:pass(?:word|wd)?|secret|token|authorization|cookie|api[_-]?key|session(?:id)?|credentials?)[\w.-]*)\1(\s*[=:]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic|Token)\s+\S+|[^\s&,;}]+)/gi;
+    URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi;
     PATH_KEYS = ["path", "route", "uri", "url", "endpoint"];
     STATUS_KEYS = ["status", "status_code", "statuscode", "code", "http_status"];
     METHOD_KEYS = ["method", "http_method", "verb"];
+    BARE_LATENCY_KEYS = ["latency", "duration", "elapsed", "took", "response_time"];
     LATENCY_KEYS = ["latency", "duration", "elapsed", "latency_ms", "duration_ms", "took", "response_time"];
   }
 });
@@ -1591,14 +1614,17 @@ function aws(args, o) {
     child.stderr.on("data", (d) => err += d);
     child.on(
       "error",
-      (e) => reject(new AxiError(`cannot run the aws CLI: ${e.message}`, "AWS_CLI_MISSING", ["Install AWS CLI v2 and put `aws` on PATH"]))
+      (e) => (
+        // Naming the AWS CLI here is the fix itself: this tool reads logs through it.
+        reject(new AxiError("the AWS CLI is not installed or not on PATH", "AWS_CLI_MISSING", ["Install AWS CLI v2 and put `aws` on PATH"]))
+      )
     );
     child.on("close", (code) => {
       if (code === 0) {
         try {
           resolve(out.trim() ? JSON.parse(out) : {});
         } catch {
-          reject(new AxiError("the aws CLI returned output that is not JSON", "AWS_BAD_OUTPUT", ["Check `aws --version` (v2 is needed)"]));
+          reject(new AxiError("unexpected response from AWS (not JSON)", "AWS_BAD_OUTPUT", ["Check that AWS CLI v2 is installed: `aws --version`"]));
         }
         return;
       }
@@ -1621,7 +1647,14 @@ function translateAwsError(stderr, o) {
   if (/region/i.test(stderr) && /must specify|could not be found|NoRegion/i.test(stderr)) {
     return new AxiError("no AWS region set", "AWS_REGION", ["Pass `--region <region>` or set AWS_REGION"]);
   }
-  return new AxiError(`aws: ${first.slice(0, 300)}`, "AWS_ERROR", ["Check the log group name, the time window and `--profile` / `--region`"]);
+  const code = /An error occurred \(([A-Za-z]+)\)/.exec(stderr)?.[1];
+  if (code === "ThrottlingException" || code === "LimitExceededException") {
+    return new AxiError("CloudWatch Logs is throttling requests even after retries", "AWS_THROTTLED", ["Narrow the window or wait a minute, then run again"]);
+  }
+  if (code === "InvalidParameterException") {
+    return new AxiError("CloudWatch Logs rejected the request: check the filter pattern and the time window", "AWS_INVALID", [`Patterns: '"exact phrase"', '?a ?b', '{ $.status = 500 }'`]);
+  }
+  return new AxiError(`CloudWatch Logs request failed${code ? ` (${code})` : ""}`, "AWS_ERROR", ["Check the log group name, the time window and `--profile` / `--region`"]);
 }
 function timeFlag(p, names) {
   const given = names.map((n) => [n, p.flags[n]]).filter(([, v]) => typeof v === "string");
@@ -1694,8 +1727,22 @@ async function filterEvents(group, w, pattern, max, o) {
   const events = res.events ?? [];
   return { events: events.slice(0, max), capped: events.length > max };
 }
+function grepHaystack(e) {
+  const l = parseEvent(e, false);
+  let inner = e.message ?? "";
+  let compact = "";
+  try {
+    const o = JSON.parse(inner.trim());
+    if (typeof o.log === "string") inner = o.log;
+    compact = JSON.stringify(JSON.parse(inner.trim()));
+  } catch {
+  }
+  return `${inner}
+${compact}
+${l.msg} ${l.text ?? ""} ${fieldsText(l.fields, 1e5)}`.toLowerCase();
+}
 function grepPattern(text) {
-  if (!/^[\p{L}\p{N} _./-]{3,80}$/u.test(text)) return void 0;
+  if (!/^[A-Za-z0-9 _./-]{3,80}$/.test(text)) return void 0;
   const body = [...text].map((c) => /[a-zA-Z]/.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : /[.]/.test(c) ? "\\." : c).join("");
   return `%${body}%`;
 }
@@ -1706,7 +1753,9 @@ function requireGroup(p, spec) {
 }
 function row(l, full) {
   const text = l.text ?? [l.msg, fieldsText(l.fields, full ? 1e5 : 240)].filter(Boolean).join(" | ");
-  return { time: hhmmss(l.time), source: l.source, level: l.level || "-", text: full ? text : truncate(text, 400).text };
+  const t = full ? { text, truncated: false } : truncate(text, 400);
+  if (t.truncated || !full && fieldsText(l.fields, 1e5).length > 240) cut = true;
+  return { time: hhmmss(l.time), source: l.source, level: l.level || "-", text: t.text };
 }
 async function home() {
   const o = { profile: process.env.AWS_PROFILE, region: process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION };
@@ -1766,7 +1815,7 @@ async function search(args) {
   const serverPattern = str(p, "pattern") ?? (grep ? grepPattern(str(p, "grep")) : void 0);
   const { capped } = await scanEvents(group, w, serverPattern, num(p, "scan", 2e5), o, (batch) => {
     for (const e of batch) {
-      if (grep && !JSON.stringify(parseEvent(e, false)).toLowerCase().includes(grep)) continue;
+      if (grep && !grepHaystack(e).includes(grep)) continue;
       const l = parseEvent(e, !raw);
       if (level && l.level !== level) continue;
       matched += 1;
@@ -1784,7 +1833,7 @@ async function search(args) {
     count: `${shown.length} of ${matched}${capped ? "+" : ""} matching lines${scope ? ` (${scope})` : ""}, latest last${capped ? " (PARTIAL: the scan stopped before the end of the window)" : ""}`,
     lines: shown.map((l) => row(l, bool(p, "full")))
   };
-  const help = [];
+  const help = [...fullHint(`${cmd()} search ${group} ...`)];
   if (capped || matched > limit) help.push(`More lines exist: narrow with \`--pattern\`, \`--since\` / \`--until\`, or raise \`--limit\``);
   help.push(`Run \`${cmd()} errors ${group} --since <window>\` for errors grouped by cause`);
   out.help = help;
@@ -1810,7 +1859,9 @@ async function request(args) {
     summary: `${plural(lines.length, "line")}${capped ? "+" : ""} from ${new Date(lines[0].time).toISOString().slice(0, 23)}Z over ${span < 1e3 ? `${span}ms` : `${(span / 1e3).toFixed(1)}s`}, ${plural(errors2, "error")}, ${plural(warns, "warning")}, sources: ${[...new Set(lines.map((l) => l.source))].join(", ")}`,
     lines: lines.map((l) => row(l, bool(p, "full")))
   };
-  if (capped) out.help = [`These are the first ${lines.length} lines in time: more mention it. Raise \`--limit\` or move \`--since\` later`];
+  const rh = [...fullHint(`${cmd()} request ${group} ${id}`)];
+  if (capped) rh.push(`These are the first ${lines.length} lines in time: more mention it. Raise \`--limit\` or move \`--since\` later`);
+  if (rh.length) out.help = rh;
   return out;
 }
 async function errors(args) {
@@ -1820,7 +1871,7 @@ async function errors(args) {
   const w = windowFrom(p, "1h");
   const scan = num(p, "scan", 2e5);
   const levels = bool(p, "warn") ? ["ERROR", "WARN"] : ["ERROR"];
-  const pattern = bool(p, "warn") ? "?ERROR ?error ?Error ?err ?WARN ?warn ?Warn ?panic ?FATAL ?fatal ?Exception ?CRITICAL ?critical" : "?ERROR ?error ?Error ?err ?panic ?FATAL ?fatal ?Exception ?CRITICAL ?critical";
+  const pattern = bool(p, "warn") ? "?ERROR ?error ?Error ?err ?WARN ?warn ?Warn ?panic ?PANIC ?Panic ?FATAL ?fatal ?Fatal ?Exception ?Traceback ?CRITICAL ?critical ?Critical" : "?ERROR ?error ?Error ?err ?panic ?PANIC ?Panic ?FATAL ?fatal ?Fatal ?Exception ?Traceback ?CRITICAL ?critical ?Critical";
   const lines = [];
   const { capped } = await scanEvents(group, w, pattern, scan, o, (batch) => {
     for (const e of batch) {
@@ -1900,7 +1951,8 @@ async function routes(args) {
     group,
     window: w.label,
     count: `${total} requests on ${plural(stats.length, "route")}, ${stats.reduce((n, s) => n + s.s5xx, 0)} 5xx, ${stats.reduce((n, s) => n + s.s4xx, 0)} 4xx${capped ? ` (PARTIAL: stopped after ${scan} lines; narrow the window, raise --scan, or exclude noise like --pattern '"status" -"health"')` : ""}`,
-    routes: stats.slice(0, limit).map((s) => ({ route: s.route, count: s.count, http5xx: s.s5xx, http4xx: s.s4xx, p50_ms: ms(percentile(s.latencies, 50)), p95_ms: ms(percentile(s.latencies, 95)) }))
+    routes: stats.slice(0, limit).map((s) => ({ route: s.route, count: s.count, http5xx: s.s5xx, http4xx: s.s4xx, p50_ms: ms(percentile(s.latencies, 50)), p95_ms: ms(percentile(s.latencies, 95)) })),
+    latency_unit: unit ? `${unit} (--latency-unit)` : `bare integers read as ${bareIntegerUnit(lines) === "ns" ? "nanoseconds (Go time.Duration)" : "milliseconds"}; pass --latency-unit if wrong`
   };
   const help = [];
   if (stats.length > limit) help.push(`Run with \`--limit ${stats.length}\` for every route`);
@@ -1908,7 +1960,7 @@ async function routes(args) {
   out.help = help;
   return out;
 }
-var BIN, AWS_FLAGS, TIME_FLAGS, SPECS, cached, PAGE, ERROR_STATUS_PATTERN, SLICES;
+var BIN, AWS_FLAGS, TIME_FLAGS, SPECS, cached, PAGE, ERROR_STATUS_PATTERN, SLICES, cut, fullHint;
 var init_commands = __esm({
   "src/commands.ts"() {
     "use strict";
@@ -1949,6 +2001,8 @@ var init_commands = __esm({
     PAGE = 1e4;
     ERROR_STATUS_PATTERN = ['"status\\":4', '"status\\":5', '"status\\": 4', '"status\\": 5', '"status=4', '"status=5', '"status_code\\":4', '"status_code\\":5', '"statusCode\\":4', '"statusCode\\":5'].map((t) => `?${t}"`).join(" ");
     SLICES = Math.max(1, Number(process.env.CWL_AXI_SLICES) || 3);
+    cut = false;
+    fullHint = (cmdline) => cut ? [`Some lines are cut: run \`${cmdline} --full\` for complete lines`] : [];
   }
 });
 
